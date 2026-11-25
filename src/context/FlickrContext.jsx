@@ -40,49 +40,31 @@ export function FlickrProvider({ children }) {
     return saveCentralGoogleAlbums(newAlbums);
   };
   
-  // Lightbox & UI States - Synchronized with <meta name="color-scheme"> and system preference
+  // Lightbox & UI States - Default to Light Mode unless user explicitly selects Dark Mode
   const [activePhoto, setActivePhoto] = useState(null);
   const [viewMode, setViewModeState] = useState('masonry');
-  const [colorSchemeOverride, setColorSchemeOverride] = useState(() => {
+  const [colorScheme, setColorScheme] = useState(() => {
     try {
       const stored = localStorage.getItem('color-scheme');
-      if (stored === 'light' || stored === 'dark') return stored;
+      if (stored === 'dark' || stored === 'light') return stored;
       const legacy = localStorage.getItem('flickr_dark_mode');
       if (legacy === 'true') return 'dark';
-      if (legacy === 'false') return 'light';
     } catch {
       // Ignore storage access errors
     }
-    return null;
+    return 'light';
   });
-  const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
-  );
 
-  const darkMode = colorSchemeOverride ? colorSchemeOverride === 'dark' : systemPrefersDark;
+  const darkMode = colorScheme === 'dark';
 
   const setDarkMode = useCallback((val) => {
     const target = val ? 'dark' : 'light';
-    const currentSystem = typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
-      ? 'dark'
-      : 'light';
-
-    if (target === currentSystem) {
-      setColorSchemeOverride(null);
-      try {
-        localStorage.removeItem('color-scheme');
-        localStorage.removeItem('flickr_dark_mode');
-      } catch {
-        // Ignore storage access errors
-      }
-    } else {
-      setColorSchemeOverride(target);
-      try {
-        localStorage.setItem('color-scheme', target);
-        localStorage.removeItem('flickr_dark_mode');
-      } catch {
-        // Ignore storage access errors
-      }
+    setColorScheme(target);
+    try {
+      localStorage.setItem('color-scheme', target);
+      localStorage.removeItem('flickr_dark_mode');
+    } catch {
+      // Ignore storage access errors
     }
   }, []);
 
@@ -91,20 +73,16 @@ export function FlickrProvider({ children }) {
     localStorage.setItem('flickr_view_mode', mode);
   };
 
-  // Track OS scheme changes and cross-tab storage updates without retroactively erasing pinned overrides
+  // Sync cross-tab storage updates
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleMediaChange = (e) => setSystemPrefersDark(e.matches);
     const handleStorage = (e) => {
       if (e.key === 'color-scheme') {
-        setColorSchemeOverride(e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : null);
+        setColorScheme(e.newValue === 'dark' ? 'dark' : 'light');
       }
     };
-    mq.addEventListener('change', handleMediaChange);
     window.addEventListener('storage', handleStorage);
     return () => {
-      mq.removeEventListener('change', handleMediaChange);
       window.removeEventListener('storage', handleStorage);
     };
   }, []);
@@ -113,7 +91,7 @@ export function FlickrProvider({ children }) {
   useEffect(() => {
     const meta = document.querySelector('meta[name="color-scheme"]');
     if (meta) {
-      meta.content = colorSchemeOverride ?? 'light dark';
+      meta.content = colorScheme;
     }
     const root = document.documentElement;
     const body = document.body;
@@ -121,7 +99,7 @@ export function FlickrProvider({ children }) {
     root.classList.toggle('light', !darkMode);
     body.classList.toggle('dark', darkMode);
     body.classList.toggle('light', !darkMode);
-  }, [colorSchemeOverride, darkMode]);
+  }, [colorScheme, darkMode]);
 
   // Pagination State - Options: 50, 100, 200 (Default: 50)
   const [pageSize, setPageSizeState] = useState(() => {
