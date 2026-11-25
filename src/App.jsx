@@ -59,8 +59,14 @@ function MainContent() {
     <div className={`min-h-screen transition-colors duration-500 selection:bg-[#9A6B38]/20 selection:text-[#121212] dark:selection:bg-[#C89D5C]/25 dark:selection:text-[#F2F0EC] ${
       darkMode ? 'bg-[#08080A] text-[#F2F0EC]' : 'bg-[#FAF9F6] text-[#121212]'
     }`}>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-[#9A6B38] dark:focus:bg-[#C89D5C] focus:text-white dark:focus:text-neutral-950 focus:font-mono focus:text-xs focus:shadow-xl"
+      >
+        Skip to gallery
+      </a>
       <Navbar />
-      <main className={`transition-colors duration-500 ${darkMode ? 'bg-[#08080A]' : 'bg-[#FAF9F6]'}`}>
+      <main id="main-content" tabIndex={-1} className={`outline-none transition-colors duration-500 ${darkMode ? 'bg-[#08080A]' : 'bg-[#FAF9F6]'}`}>
         <Hero />
         <GalleryGrid />
       </main>

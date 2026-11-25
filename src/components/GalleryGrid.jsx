@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo, memo } from 'react';
-import { motion, useScroll, useTransform, useSpring, useMotionValue, useInView } from 'framer-motion';
+import { motion, useScroll, useTransform, useSpring, useMotionValue, useInView, useReducedMotion } from 'framer-motion';
 import { Eye, ExternalLink, Calendar, Maximize2, Loader2, ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import { useFlickr } from '../context/FlickrContext';
 
@@ -14,7 +14,7 @@ function useWindowWidth() {
       if (timeoutId) clearTimeout(timeoutId);
       timeoutId = setTimeout(() => setWidth(window.innerWidth), 100);
     };
-    window.addEventListener('resize', handleResize);
+    window.addEventListener('resize', handleResize, { passive: true });
     return () => {
       if (timeoutId) clearTimeout(timeoutId);
       window.removeEventListener('resize', handleResize);
@@ -47,7 +47,7 @@ function StarfieldCanvas({ cursorX, cursorY }) {
     };
 
     handleResize();
-    window.addEventListener('resize', handleResize);
+    window.addEventListener('resize', handleResize, { passive: true });
 
     const count = darkMode ? 110 : 65;
     const stars = Array.from({ length: count }, () => ({
@@ -227,7 +227,7 @@ function CardEclipseGlow({ rounded = 'rounded-xl' }) {
  * Right Column (colIdx 2): arrives from RIGHT (+125px -> 0px)
  * Scrubbed 1-to-1: Scrolling DOWN aligns to position, Scrolling UP returns to original position
  */
-const ZipperCard = memo(function ZipperCard({ photo, globalIdx, colIdx, setActivePhoto }) {
+const ZipperCard = memo(function ZipperCard({ photo, globalIdx, colIdx, setActivePhoto, prefersReducedMotion }) {
   const cardRef = useRef(null);
   const [realAspectRatio, setRealAspectRatio] = useState(photo.aspectRatio || '4/3');
 
@@ -262,24 +262,36 @@ const ZipperCard = memo(function ZipperCard({ photo, globalIdx, colIdx, setActiv
   const isLcpCandidate = globalIdx === 0;
   const isBelowFold = globalIdx >= 6;
 
+  const handleKeyDown = (e) => {
+    if (e.target.closest('a')) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setActivePhoto(photo);
+    }
+  };
+
   return (
     <motion.div
       ref={cardRef}
+      role="button"
+      tabIndex={0}
+      aria-label={`Open ${photo.title}`}
+      onKeyDown={handleKeyDown}
       style={{
-        x,
-        y,
-        opacity,
+        x: prefersReducedMotion ? 0 : x,
+        y: prefersReducedMotion ? 0 : y,
+        opacity: prefersReducedMotion ? 1 : opacity,
         ...(isBelowFold
           ? {
               contentVisibility: 'auto',
-              containIntrinsicSize: 'auto none auto 360px'
+              containIntrinsicSize: 'auto none auto 380px'
             }
           : {})
       }}
-      whileHover={{ scale: 1.03 }}
+      whileHover={prefersReducedMotion ? undefined : { scale: 1.03 }}
       transition={{ duration: 0.3 }}
       onClick={() => setActivePhoto(photo)}
-      className="group relative rounded-xl overflow-visible hover:z-30 cursor-pointer"
+      className="group relative rounded-xl overflow-visible hover:z-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#FF8C2A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF9F6] dark:focus-visible:ring-offset-[#08080A]"
     >
       <CardEclipseGlow rounded="rounded-xl" />
       <div
@@ -302,18 +314,18 @@ const ZipperCard = memo(function ZipperCard({ photo, globalIdx, colIdx, setActiv
         {/* Video Pill Badge */}
         {photo.isVideo && (
           <div className="absolute top-3.5 left-3.5 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/65 backdrop-blur-md text-white text-[11px] font-mono font-medium shadow-md border border-white/15">
-            <Play className="w-3 h-3 fill-white text-white" />
+            <Play className="w-3 h-3 fill-white text-white" aria-hidden="true" />
             <span>{photo.duration || 'VIDEO'}</span>
           </div>
         )}
 
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 p-5 flex flex-col justify-between z-10 text-left">
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-300 p-5 flex flex-col justify-between z-10 text-left">
           <div className="flex justify-end">
             <div className="w-9 h-9 rounded-full bg-black/50 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transform -translate-y-1 group-hover:translate-y-0 transition-transform duration-300">
               {photo.isVideo ? (
-                <Play className="w-3.5 h-3.5 text-white fill-white ml-0.5" />
+                <Play className="w-3.5 h-3.5 text-white fill-white ml-0.5" aria-hidden="true" />
               ) : (
-                <Maximize2 className="w-3.5 h-3.5 text-white" />
+                <Maximize2 className="w-3.5 h-3.5 text-white" aria-hidden="true" />
               )}
             </div>
           </div>
@@ -323,8 +335,8 @@ const ZipperCard = memo(function ZipperCard({ photo, globalIdx, colIdx, setActiv
               {photo.title}
             </h3>
             <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono text-white/75">
-              <span className="flex items-center gap-1.5">
-                <Calendar className="w-3 h-3 text-[#C89D5C]" />
+              <span className="flex items-center gap-1.5 tabular-nums">
+                <Calendar className="w-3 h-3 text-[#C89D5C]" aria-hidden="true" />
                 {photo.dateTaken}
               </span>
               <a
@@ -332,11 +344,11 @@ const ZipperCard = memo(function ZipperCard({ photo, globalIdx, colIdx, setActiv
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className="text-white/90 hover:text-[#C89D5C] flex items-center gap-1 transition-colors"
+                className="text-white/90 hover:text-[#C89D5C] flex items-center gap-1 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C89D5C]"
                 title={isGooglePhoto(photo) ? 'Open on Google Photos' : 'Open on Flickr'}
               >
                 <span>{isGooglePhoto(photo) ? 'Google Photos' : 'Flickr'}</span>
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
               </a>
             </div>
           </div>
@@ -362,7 +374,7 @@ function getAspectRatioHeight(aspectRatioStr) {
  * Uses content-visibility: auto for instant browser offscreen pruning, preserving zero GPU memory bloat.
  * Loads fast, aspect-ratio-preserving 320px (_n) image instantly, upgrading to 640px (_z) HD on hover.
  */
-const MatrixCard = memo(function MatrixCard({ photo, globalIdx, cursorX, cursorY, setActivePhoto }) {
+const MatrixCard = memo(function MatrixCard({ photo, globalIdx, cursorX, cursorY, setActivePhoto, prefersReducedMotion }) {
   const cardRef = useRef(null);
   const isInView = useInView(cardRef, { margin: '200px 0px 200px 0px' });
   const [isHovered, setIsHovered] = useState(false);
@@ -429,15 +441,27 @@ const MatrixCard = memo(function MatrixCard({ photo, globalIdx, cursorX, cursorY
   const isLcpCandidate = globalIdx === 0;
   const isBelowFold = globalIdx >= 6;
 
+  const handleKeyDown = (e) => {
+    if (e.target.closest('a')) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setActivePhoto(photo);
+    }
+  };
+
   return (
     <motion.div
       ref={cardRef}
-      initial={{ opacity: 0, y: 15 }}
+      role="button"
+      tabIndex={0}
+      aria-label={`Open ${photo.title}`}
+      onKeyDown={handleKeyDown}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: Math.min((globalIdx % 12) * 0.03, 0.36) }}
+      transition={{ duration: 0.4, delay: prefersReducedMotion ? 0 : Math.min((globalIdx % 12) * 0.03, 0.36) }}
       style={{
-        x: shiftX,
-        y: shiftY,
+        x: prefersReducedMotion ? 0 : shiftX,
+        y: prefersReducedMotion ? 0 : shiftY,
         ...(isBelowFold && !isHovered
           ? {
               contentVisibility: 'auto',
@@ -445,11 +469,11 @@ const MatrixCard = memo(function MatrixCard({ photo, globalIdx, cursorX, cursorY
             }
           : {})
       }}
-      whileHover={{ scale: 1.05, zIndex: 30 }}
+      whileHover={prefersReducedMotion ? undefined : { scale: 1.05, zIndex: 30 }}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onClick={() => setActivePhoto(photo)}
-      className="group relative rounded-lg overflow-visible cursor-pointer z-10 will-change-transform"
+      className="group relative rounded-lg overflow-visible cursor-pointer z-10 will-change-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#FF8C2A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF9F6] dark:focus-visible:ring-offset-[#08080A]"
     >
       <CardEclipseGlow rounded="rounded-lg" />
       <div
@@ -478,7 +502,7 @@ const MatrixCard = memo(function MatrixCard({ photo, globalIdx, cursorX, cursorY
           </div>
         )}
 
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 p-3 flex flex-col justify-between z-10 text-left">
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-300 p-3 flex flex-col justify-between z-10 text-left">
           <div className="flex justify-end">
             <div className="w-7 h-7 rounded-full bg-black/50 backdrop-blur-md text-white border border-white/20 flex items-center justify-center">
               {photo.isVideo ? (
@@ -520,7 +544,7 @@ const MatrixCard = memo(function MatrixCard({ photo, globalIdx, cursorX, cursorY
 /**
  * Column Parallax Container for Matrix View
  */
-function MatrixColumnContainer({ colIdx, children, scrollYProgress }) {
+function MatrixColumnContainer({ colIdx, children, scrollYProgress, prefersReducedMotion }) {
   const speeds = [
     [0, -12],
     [0, 12],
@@ -533,7 +557,7 @@ function MatrixColumnContainer({ colIdx, children, scrollYProgress }) {
   const y = useTransform(scrollYProgress, [0, 1], range);
 
   return (
-    <motion.div style={{ y }} className="flex flex-col gap-4 sm:gap-5">
+    <motion.div style={prefersReducedMotion ? undefined : { y }} className="flex flex-col gap-4 sm:gap-5">
       {children}
     </motion.div>
   );
@@ -559,7 +583,7 @@ function PaginationBar({ currentPage, totalPages, pageSize, setPageSize, setCurr
   const pages = Array.from({ length: totalPages }, (_, i) => i + 1);
 
   return (
-    <div className="mt-14 mb-6 flex flex-col sm:flex-row items-center justify-between gap-5 py-4 px-5 rounded-xl bg-stone-100/80 dark:bg-neutral-900/80 border border-stone-200/80 dark:border-neutral-800 backdrop-blur-md relative z-20">
+    <nav aria-label="Gallery pagination" className="mt-14 mb-6 flex flex-col sm:flex-row items-center justify-between gap-5 py-4 px-5 rounded-xl bg-stone-100/80 dark:bg-neutral-900/80 border border-stone-200/80 dark:border-neutral-800 backdrop-blur-md relative z-20">
       {/* Page Size Selector */}
       <div className="flex items-center gap-2.5">
         <span className="text-[11px] font-mono text-stone-500 dark:text-neutral-400 uppercase tracking-[0.14em]">Per Page</span>
@@ -567,13 +591,15 @@ function PaginationBar({ currentPage, totalPages, pageSize, setPageSize, setCurr
           {[50, 100, 200].map((size) => (
             <button
               key={size}
+              type="button"
+              aria-pressed={pageSize === size}
               onClick={() => {
                 setPageSize(size);
                 if (sectionRef && sectionRef.current) {
                   sectionRef.current.scrollIntoView({ behavior: 'smooth' });
                 }
               }}
-              className={`px-2.5 py-1 rounded-md text-xs font-mono font-medium transition-all cursor-pointer tabular-nums ${
+              className={`px-2.5 py-1 rounded-md text-xs font-mono font-medium transition-colors cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#C89D5C] ${
                 pageSize === size
                   ? 'bg-[#9A6B38] dark:bg-[#C89D5C] text-white dark:text-neutral-950 shadow-xs font-semibold'
                   : 'text-stone-600 dark:text-neutral-400 hover:text-[#121212] dark:hover:text-white'
@@ -594,11 +620,13 @@ function PaginationBar({ currentPage, totalPages, pageSize, setPageSize, setCurr
       {totalPages > 1 && (
         <div className="flex items-center gap-1.5">
           <button
+            type="button"
             onClick={() => handlePageChange(currentPage - 1)}
             disabled={currentPage === 1}
-            className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-stone-700 dark:text-neutral-200 hover:border-[#9A6B38]/50 dark:hover:border-[#C89D5C]/50 disabled:opacity-35 disabled:cursor-not-allowed transition-all flex items-center gap-1 text-xs font-mono cursor-pointer"
+            aria-label="Previous page"
+            className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-stone-700 dark:text-neutral-200 hover:border-[#9A6B38]/50 dark:hover:border-[#C89D5C]/50 disabled:opacity-35 disabled:cursor-not-allowed transition-colors flex items-center gap-1 text-xs font-mono cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#C89D5C]"
           >
-            <ChevronLeft className="w-3.5 h-3.5" />
+            <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Prev</span>
           </button>
 
@@ -606,8 +634,11 @@ function PaginationBar({ currentPage, totalPages, pageSize, setPageSize, setCurr
             {pages.map((p) => (
               <button
                 key={p}
+                type="button"
+                aria-label={`Page ${p}`}
+                aria-current={currentPage === p ? 'page' : undefined}
                 onClick={() => handlePageChange(p)}
-                className={`w-8 h-8 rounded-lg text-xs font-mono transition-all cursor-pointer tabular-nums ${
+                className={`w-8 h-8 rounded-lg text-xs font-mono transition-colors cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#C89D5C] ${
                   currentPage === p
                     ? 'bg-[#9A6B38] dark:bg-[#C89D5C] text-white dark:text-neutral-950 font-semibold shadow-xs'
                     : 'bg-white/60 dark:bg-neutral-800/50 text-stone-600 dark:text-neutral-400 hover:bg-stone-200/70 dark:hover:bg-neutral-700'
@@ -619,23 +650,25 @@ function PaginationBar({ currentPage, totalPages, pageSize, setPageSize, setCurr
           </div>
 
           <button
+            type="button"
             onClick={() => handlePageChange(currentPage + 1)}
             disabled={currentPage === totalPages}
-            className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-stone-700 dark:text-neutral-200 hover:border-[#9A6B38]/50 dark:hover:border-[#C89D5C]/50 disabled:opacity-35 disabled:cursor-not-allowed transition-all flex items-center gap-1 text-xs font-mono cursor-pointer"
+            aria-label="Next page"
+            className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-stone-700 dark:text-neutral-200 hover:border-[#9A6B38]/50 dark:hover:border-[#C89D5C]/50 disabled:opacity-35 disabled:cursor-not-allowed transition-colors flex items-center gap-1 text-xs font-mono cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#C89D5C]"
           >
             <span>Next</span>
-            <ChevronRight className="w-3.5 h-3.5" />
+            <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       )}
-    </div>
+    </nav>
   );
 }
 
 /**
  * Column Parallax Container for Masonry View (Exact mfrports.com 3-column Zipper Parallax)
  */
-function ZipperColumnContainer({ colIdx, children, scrollYProgress }) {
+function ZipperColumnContainer({ colIdx, children, scrollYProgress, prefersReducedMotion }) {
   const parallaxRanges = [
     [0, -120], // Column 0 slides UP
     [0, 120],  // Column 1 slides DOWN (Zipper Opposite!)
@@ -645,7 +678,7 @@ function ZipperColumnContainer({ colIdx, children, scrollYProgress }) {
   const y = useTransform(scrollYProgress, [0, 1], range);
 
   return (
-    <motion.div style={{ y }} className="flex flex-col gap-8 lg:gap-10">
+    <motion.div style={prefersReducedMotion ? undefined : { y }} className="flex flex-col gap-2.5 sm:gap-3 lg:gap-3.5">
       {children}
     </motion.div>
   );
@@ -660,8 +693,12 @@ export default function GalleryGrid() {
     pageSize,
     setPageSize,
     currentPage,
-    setCurrentPage
+    setCurrentPage,
+    searchQuery,
+    setSearchQuery
   } = useFlickr();
+
+  const prefersReducedMotion = useReducedMotion();
 
   const sectionRef = useRef(null);
   const windowWidth = useWindowWidth();
@@ -772,7 +809,7 @@ export default function GalleryGrid() {
     return (
       <div className="max-w-[1600px] mx-auto px-4 sm:px-8 py-10 grid grid-cols-1 md:grid-cols-3 gap-8">
         {[1, 2, 3, 4, 5, 6].map((n) => (
-          <div key={n} className="h-96 rounded-3xl skeleton-shimmer border border-neutral-200" />
+          <div key={n} className="h-96 rounded-3xl skeleton-shimmer border border-neutral-200 dark:border-neutral-800" />
         ))}
       </div>
     );
@@ -781,11 +818,24 @@ export default function GalleryGrid() {
   if (!loading && photos.length === 0) {
     return (
       <div className="max-w-[1600px] mx-auto px-4 py-24 text-center flex flex-col items-center">
-        <div className="w-16 h-16 rounded-2xl bg-neutral-100 flex items-center justify-center mb-4 text-amber-700 border border-neutral-200">
-          <Eye className="w-8 h-8" />
+        <div className="w-16 h-16 rounded-2xl bg-stone-100 dark:bg-neutral-900 flex items-center justify-center mb-4 text-[#9A6B38] dark:text-[#C89D5C] border border-stone-200 dark:border-neutral-800">
+          <Eye className="w-8 h-8" aria-hidden="true" />
         </div>
-        <h3 className="text-xl font-bold text-neutral-900">No Photos Found</h3>
-        <p className="text-sm text-neutral-500 mt-2">Try selecting another Flickr album from the dropdown.</p>
+        <h3 className="text-xl font-editorial font-medium text-[#121212] dark:text-[#F2F0EC]">No Photos Found</h3>
+        <p className="text-sm text-stone-500 dark:text-neutral-400 mt-2 max-w-md">
+          {searchQuery
+            ? `No works matched "${searchQuery}" in this collection.`
+            : 'Try selecting another album from the collection menu.'}
+        </p>
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            className="mt-5 px-4 py-2 rounded-lg bg-[#9A6B38] dark:bg-[#C89D5C] text-white dark:text-neutral-950 font-mono text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#C89D5C] focus-visible:ring-offset-2"
+          >
+            Clear Search
+          </button>
+        )}
       </div>
     );
   }
@@ -812,6 +862,7 @@ export default function GalleryGrid() {
               key={`matrix-col-${colIdx}-${matrixCols}`}
               colIdx={colIdx}
               scrollYProgress={scrollYProgress}
+              prefersReducedMotion={prefersReducedMotion}
             >
               {colItems.map(({ photo, globalIdx }) => (
                 <MatrixCard
@@ -821,6 +872,7 @@ export default function GalleryGrid() {
                   cursorX={cursorX}
                   cursorY={cursorY}
                   setActivePhoto={setActivePhoto}
+                  prefersReducedMotion={prefersReducedMotion}
                 />
               ))}
             </MatrixColumnContainer>
@@ -843,9 +895,9 @@ export default function GalleryGrid() {
 
   // Render Masonry View
   return (
-    <section ref={sectionRef} className="max-w-[1600px] mx-auto px-4 sm:px-8 py-8 min-h-screen">
+    <section ref={sectionRef} className="max-w-[1920px] mx-auto px-2 sm:px-3.5 lg:px-4 py-4 min-h-screen">
       <div
-        className="grid gap-8 lg:gap-10 items-start"
+        className="grid gap-2.5 sm:gap-3 lg:gap-3.5 items-start"
         style={{
           gridTemplateColumns: `repeat(${masonryCols}, minmax(0, 1fr))`
         }}
@@ -855,6 +907,7 @@ export default function GalleryGrid() {
             key={`masonry-col-${colIdx}-${masonryCols}`}
             colIdx={colIdx}
             scrollYProgress={scrollYProgress}
+            prefersReducedMotion={prefersReducedMotion}
           >
             {colItems.map(({ photo, globalIdx, colIdx: itemColIdx }) => (
               <ZipperCard
@@ -863,6 +916,7 @@ export default function GalleryGrid() {
                 globalIdx={globalIdx}
                 colIdx={itemColIdx}
                 setActivePhoto={setActivePhoto}
+                prefersReducedMotion={prefersReducedMotion}
               />
             ))}
           </ZipperColumnContainer>

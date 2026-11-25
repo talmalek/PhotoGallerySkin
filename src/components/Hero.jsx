@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Search, ArrowUpRight, X } from 'lucide-react';
 import { useFlickr } from '../context/FlickrContext';
@@ -18,6 +18,20 @@ export default function Hero() {
     setIsAboutModalOpen,
     setActivePhoto
   } = useFlickr();
+
+  const searchInputRef = useRef(null);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+      e.preventDefault();
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const marqueeItems = photos.slice(0, 10);
   const currentAlbum =
@@ -51,7 +65,7 @@ export default function Hero() {
           </div>
 
           <h1
-            className="font-editorial text-4xl sm:text-5xl lg:text-[3.4rem] font-medium tracking-tight text-[#121212] dark:text-[#F2F0EC] leading-[1.06]"
+            className="font-editorial text-4xl sm:text-5xl lg:text-[3.4rem] font-medium tracking-tight text-[#121212] dark:text-[#F2F0EC] leading-[1.06] text-balance"
           >
             {currentAlbum.title}
           </h1>
@@ -70,23 +84,34 @@ export default function Hero() {
         >
           {/* Minimal Hairline Search */}
           <div className="relative w-full sm:w-80">
-            <Search className="w-3.5 h-3.5 text-stone-400 dark:text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-stone-400 dark:text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
-              type="text"
+              ref={searchInputRef}
+              type="search"
+              name="gallery-search"
+              autoComplete="off"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter titles, tags, locations..."
-              className="w-full pl-9 pr-9 py-2 rounded-lg bg-stone-100/75 dark:bg-neutral-900/80 border border-stone-200/90 dark:border-neutral-800 text-xs sm:text-sm text-[#121212] dark:text-[#F2F0EC] placeholder-stone-400 dark:placeholder-neutral-500 focus:outline-none focus:border-[#9A6B38] dark:focus:border-[#C89D5C] transition-colors"
+              placeholder="Filter titles, tags, locations…"
+              aria-label="Filter photos by title, tags, or location"
+              className="w-full pl-9 pr-10 py-2 rounded-lg bg-stone-100/75 dark:bg-neutral-900/80 border border-stone-200/90 dark:border-neutral-800 text-xs sm:text-sm text-[#121212] dark:text-[#F2F0EC] placeholder-stone-400 dark:placeholder-neutral-500 [&::-webkit-search-cancel-button]:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38]/35 dark:focus-visible:ring-[#C89D5C]/35 focus-visible:border-[#9A6B38] dark:focus-visible:border-[#C89D5C] transition-colors"
             />
-            {searchQuery && (
+            {searchQuery ? (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-[#121212] dark:hover:text-white cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-[#121212] dark:hover:text-white cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#C89D5C]"
                 aria-label="Clear search"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
+            ) : (
+              <kbd
+                aria-hidden="true"
+                className="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-mono text-stone-400 dark:text-neutral-500 bg-[#FAF9F6] dark:bg-neutral-800/90 border border-stone-200/90 dark:border-neutral-700 rounded pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
+              >
+                /
+              </kbd>
             )}
           </div>
 
@@ -131,7 +156,8 @@ export default function Hero() {
                 key={`${photo.id}-${index}`}
                 type="button"
                 onClick={() => setActivePhoto(photo)}
-                className="w-44 h-28 sm:w-56 sm:h-36 rounded-md overflow-visible relative group hover:z-20 shrink-0 cursor-pointer text-left transition-transform duration-300 hover:scale-[1.03]"
+                aria-label={`Open ${photo.title}`}
+                className="w-44 h-28 sm:w-56 sm:h-36 rounded-md overflow-visible relative group hover:z-20 shrink-0 cursor-pointer text-left transition-transform duration-300 hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#FF8C2A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF9F6] dark:focus-visible:ring-offset-[#08080A]"
               >
                 {/* Dark-Mode Molten Amber / Solar-Eclipse Hover Glow */}
                 <div
@@ -170,7 +196,7 @@ export default function Hero() {
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 p-2.5 flex flex-col justify-end">
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-300 p-2.5 flex flex-col justify-end">
                     <span className="text-[11px] font-medium text-white truncate">{photo.title}</span>
                     <span className="text-[9px] font-mono text-[#C89D5C]">{photo.dateTaken}</span>
                   </div>
@@ -182,7 +208,7 @@ export default function Hero() {
       )}
 
       {/* Clean Typographic Index Bar */}
-      <div className="flex items-center justify-between gap-4 border-b border-stone-200/80 dark:border-neutral-800/80 pb-3">
+      <div aria-live="polite" className="flex items-center justify-between gap-4 border-b border-stone-200/80 dark:border-neutral-800/80 pb-3">
         <div className="flex items-center gap-2.5">
           <span
             className={`w-1.5 h-1.5 rounded-full ${

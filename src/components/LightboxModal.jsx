@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useFlickr } from '../context/FlickrContext';
 import { fetchPhotoExif } from '../services/flickrService';
+import Tooltip from './Tooltip';
 
 export default function LightboxModal() {
   const { activePhoto, setActivePhoto, navigateLightbox, photos, apiKey } = useFlickr();
@@ -31,11 +32,14 @@ export default function LightboxModal() {
   const [imageLoaded, setImageLoaded] = useState(false);
   const [exifData, setExifData] = useState(null);
   const [exifLoading, setExifLoading] = useState(false);
+  const [hoverZone, setHoverZone] = useState(null);
+  const stageRef = useRef(null);
 
   // Load EXIF data whenever activePhoto changes
   useEffect(() => {
     if (!activePhoto) {
       setShowMetadata(false);
+      setHoverZone(null);
       return;
     }
     setImageLoaded(false);
@@ -56,10 +60,22 @@ export default function LightboxModal() {
     };
   }, [activePhoto, apiKey]);
 
+  // Lock body scroll while lightbox is open
+  useEffect(() => {
+    if (!activePhoto) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [activePhoto]);
+
   // Keyboard Navigation
   useEffect(() => {
     function handleKeyDown(e) {
       if (!activePhoto) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
       if (e.key === 'Escape') {
         if (isZoomed) {
           setIsZoomed(false);
@@ -74,6 +90,12 @@ export default function LightboxModal() {
       if (e.key === 'ArrowLeft') {
         navigateLightbox('prev');
         setIsZoomed(false);
+      }
+      if ((e.key === 'i' || e.key === 'I') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        setShowMetadata((prev) => !prev);
+      }
+      if ((e.key === 'z' || e.key === 'Z') && !activePhoto.isVideo && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        setIsZoomed((prev) => !prev);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
@@ -98,13 +120,34 @@ export default function LightboxModal() {
 
   const toggleZoom = (e) => {
     e.stopPropagation();
-    setIsZoomed(!isZoomed);
+    setIsZoomed((prev) => {
+      const next = !prev;
+      if (next) setHoverZone(null);
+      return next;
+    });
+  };
+
+  const handleStageMouseMove = (e) => {
+    if (isZoomed || !stageRef.current) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = (e.clientX - rect.left) / rect.width;
+    if (relX <= 0.25) {
+      if (hoverZone !== 'left') setHoverZone('left');
+    } else if (relX >= 0.75) {
+      if (hoverZone !== 'right') setHoverZone('right');
+    } else if (hoverZone !== null) {
+      setHoverZone(null);
+    }
   };
 
   return (
     <AnimatePresence>
       {/* Blurred Background Backdrop */}
       <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label={activePhoto.title || 'Photo viewer'}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -115,14 +158,14 @@ export default function LightboxModal() {
             setActivePhoto(null);
           }
         }}
-        className={`fixed inset-0 z-50 bg-neutral-950/85 backdrop-blur-3xl flex items-center justify-center p-4 sm:p-8 overflow-auto transition-all ${
-          isZoomed ? 'cursor-zoom-out' : 'cursor-zoom-in'
+        className={`fixed inset-0 z-50 bg-neutral-950/90 backdrop-blur-3xl flex items-center justify-center overflow-hidden overscroll-contain transition-colors ${
+          isZoomed ? 'p-0 cursor-zoom-out' : 'p-2 sm:p-3 cursor-zoom-in'
         }`}
       >
         {/* Top Control Header */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute top-6 left-6 right-6 z-50 flex items-center justify-between pointer-events-auto"
+          className="absolute top-2.5 left-3 right-3 sm:top-3 sm:left-4 sm:right-4 z-50 flex items-center justify-between pointer-events-auto"
         >
           <div className="flex items-center gap-3">
             <span className="px-3.5 py-1.5 rounded-full bg-white/90 text-neutral-900 text-xs font-mono font-bold shadow-lg border border-white/40 flex items-center gap-1.5">
@@ -142,189 +185,240 @@ export default function LightboxModal() {
           <div className="flex items-center gap-2">
             {/* Magnifier Zoom Button (Images Only) */}
             {!activePhoto.isVideo && (
-              <button
-                onClick={toggleZoom}
-                title={isZoomed ? 'Zoom Out to Original Fit Size' : 'Zoom In to Full Browser Screen'}
-                className="p-2.5 rounded-2xl bg-white/90 hover:bg-white text-neutral-900 border border-white/40 shadow-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-mono font-bold"
-              >
-                {isZoomed ? (
-                  <>
-                    <ZoomOut className="w-4 h-4 text-amber-600 stroke-[2.5]" />
-                    <span className="hidden sm:inline">Fit Screen (-)</span>
-                  </>
-                ) : (
-                  <>
-                    <ZoomIn className="w-4 h-4 text-amber-600 stroke-[2.5]" />
-                    <span className="hidden sm:inline">Full Screen (+)</span>
-                  </>
-                )}
-              </button>
+              <Tooltip label={isZoomed ? 'Fit Screen (Z)' : 'Full Screen (Z)'} position="bottom">
+                <button
+                  type="button"
+                  onClick={toggleZoom}
+                  aria-label={isZoomed ? 'Zoom out to fit screen' : 'Zoom in to full screen'}
+                  className="p-2.5 rounded-2xl bg-white/90 hover:bg-white text-neutral-900 border border-white/40 shadow-lg transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-mono font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                >
+                  {isZoomed ? (
+                    <>
+                      <ZoomOut className="w-4 h-4 text-amber-600 stroke-[2.5]" aria-hidden="true" />
+                      <span className="hidden sm:inline">Fit Screen (-)</span>
+                    </>
+                  ) : (
+                    <>
+                      <ZoomIn className="w-4 h-4 text-amber-600 stroke-[2.5]" aria-hidden="true" />
+                      <span className="hidden sm:inline">Full Screen (+)</span>
+                    </>
+                  )}
+                </button>
+              </Tooltip>
             )}
 
-            <button
-              onClick={() => setShowMetadata(!showMetadata)}
-              title="Toggle Detailed EXIF Camera Data"
-              className={`p-2.5 rounded-2xl border transition-all cursor-pointer shadow-lg flex items-center gap-1.5 text-xs font-mono font-bold ${
-                showMetadata ? 'bg-amber-500 text-neutral-950 border-amber-400' : 'bg-white/90 text-neutral-800 border-white/40 hover:bg-white'
-              }`}
-            >
-              <Info className="w-4 h-4" />
-              <span className="hidden sm:inline">EXIF Info</span>
-            </button>
+            <Tooltip label={showMetadata ? 'Hide EXIF (I)' : 'EXIF Camera Specs (I)'} position="bottom">
+              <button
+                type="button"
+                onClick={() => setShowMetadata(!showMetadata)}
+                aria-pressed={showMetadata}
+                aria-label="Toggle EXIF camera data"
+                className={`p-2.5 rounded-2xl border transition-colors cursor-pointer shadow-lg flex items-center gap-1.5 text-xs font-mono font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  showMetadata ? 'bg-amber-500 text-neutral-950 border-amber-400' : 'bg-white/90 text-neutral-800 border-white/40 hover:bg-white'
+                }`}
+              >
+                <Info className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden sm:inline">EXIF Info</span>
+              </button>
+            </Tooltip>
 
-            <a
-              href={activePhoto.link}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={openSourceLabel}
-              className="p-2.5 rounded-2xl bg-white/90 text-neutral-800 hover:text-amber-800 border border-white/40 shadow-lg transition-all"
-            >
-              <ExternalLink className="w-4 h-4" />
-            </a>
+            <Tooltip label={openSourceLabel} position="bottom" align="right">
+              <a
+                href={activePhoto.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={openSourceLabel}
+                className="p-2.5 rounded-2xl bg-white/90 text-neutral-800 hover:text-amber-800 border border-white/40 shadow-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 inline-flex items-center justify-center"
+              >
+                <ExternalLink className="w-4 h-4" aria-hidden="true" />
+              </a>
+            </Tooltip>
 
-            <button
-              onClick={() => setActivePhoto(null)}
-              className="p-2.5 rounded-2xl bg-white text-neutral-900 hover:bg-neutral-100 shadow-xl border border-white/60 transition-all cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <Tooltip label="Close (Esc)" position="bottom" align="right">
+              <button
+                type="button"
+                onClick={() => setActivePhoto(null)}
+                aria-label="Close viewer"
+                className="p-2.5 rounded-2xl bg-white text-neutral-900 hover:bg-neutral-100 shadow-xl border border-white/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
         </div>
 
-        {/* Center Image Container */}
+        {/* Responsive Stage Row: Full-Bleed Media Stage + Non-Overlapping EXIF Drawer */}
         <div
-          onClick={(e) => e.stopPropagation()}
-          className="relative max-w-full max-h-full flex items-center justify-center pointer-events-auto"
+          className={
+            isZoomed
+              ? 'fixed inset-0 z-40 flex items-center justify-center pointer-events-none'
+              : 'w-full h-full pt-12 pb-1 flex items-center justify-center gap-3 pointer-events-none'
+          }
         >
-          {currentIndex > 0 && !isZoomed && (
-            <button
-              onClick={() => {
-                navigateLightbox('prev');
+          {/* Center Image / Video Container */}
+          <div
+            ref={stageRef}
+            onMouseMove={handleStageMouseMove}
+            onMouseLeave={() => setHoverZone(null)}
+            onClick={() => {
+              if (isZoomed) {
                 setIsZoomed(false);
-              }}
-              className="absolute -left-16 sm:-left-20 top-1/2 -translate-y-1/2 z-30 p-3 rounded-full bg-white/90 hover:bg-white text-neutral-900 border border-white/60 shadow-xl transition-all cursor-pointer backdrop-blur-md"
-            >
-              <ChevronLeft className="w-6 h-6" />
-            </button>
-          )}
-
-          {currentIndex < totalPhotos - 1 && !isZoomed && (
-            <button
-              onClick={() => {
-                navigateLightbox('next');
-                setIsZoomed(false);
-              }}
-              className="absolute -right-16 sm:-right-20 top-1/2 -translate-y-1/2 z-30 p-3 rounded-full bg-white/90 hover:bg-white text-neutral-900 border border-white/60 shadow-xl transition-all cursor-pointer backdrop-blur-md"
-            >
-              <ChevronRight className="w-6 h-6" />
-            </button>
-          )}
-
-          {activePhoto.isVideo ? (
-            <motion.div
-              initial={{ scale: 0.85, opacity: 0, y: 20 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.85, opacity: 0, y: 20 }}
-              transition={{ type: 'spring', stiffness: 280, damping: 26 }}
-              className="relative rounded-3xl overflow-hidden shadow-2xl bg-black border border-white/20 flex items-center justify-center max-h-[85vh] max-w-[85vw]"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {!imageLoaded && (
-                <div className="absolute inset-0 flex items-center justify-center bg-black min-h-[300px] min-w-[300px] z-10 pointer-events-none">
-                  <div className="w-12 h-12 rounded-full border-3 border-emerald-400 border-t-transparent animate-spin" />
-                </div>
-              )}
-
-              <video
-                key={activePhoto.videoUrl}
-                src={activePhoto.videoUrl}
-                poster={activePhoto.largeUrl || activePhoto.mediumUrl || activePhoto.thumbUrl}
-                controls
-                autoPlay
-                loop
-                playsInline
-                referrerPolicy="no-referrer"
-                onLoadedData={() => setImageLoaded(true)}
-                onError={(e) => {
-                  if (activePhoto.videoFallbackUrl && e.target.src !== activePhoto.videoFallbackUrl) {
-                    e.target.src = activePhoto.videoFallbackUrl;
-                  }
+              } else {
+                setActivePhoto(null);
+              }
+            }}
+            className={
+              isZoomed
+                ? 'w-full h-full flex items-center justify-center pointer-events-auto'
+                : 'relative flex-1 min-w-0 h-full flex items-center justify-center pointer-events-auto'
+            }
+          >
+            {currentIndex > 0 && !isZoomed && (
+              <button
+                type="button"
+                aria-label="Previous photo"
+                title="Previous (Left Arrow)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigateLightbox('prev');
+                  setIsZoomed(false);
                 }}
-                className="max-h-[82vh] max-w-[85vw] rounded-2xl shadow-2xl bg-black object-contain"
-              />
-            </motion.div>
-          ) : (
-            <motion.div
-              initial={{ scale: 0.85, opacity: 0, y: 20 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.85, opacity: 0, y: 20 }}
-              transition={{ type: 'spring', stiffness: 280, damping: 26 }}
-              className={`relative rounded-3xl overflow-hidden shadow-2xl bg-neutral-900 border border-white/20 flex items-center justify-center transition-all duration-300 ${
-                isZoomed
-                  ? 'w-screen h-screen max-w-none max-h-none rounded-none border-none p-0 cursor-zoom-out'
-                  : 'max-h-[85vh] max-w-[85vw] cursor-zoom-in'
-              }`}
-              onClick={toggleZoom}
-            >
-              {!imageLoaded && (
-                <div className="absolute inset-0 flex items-center justify-center bg-neutral-900 min-h-[300px] min-w-[300px]">
-                  <div className="w-12 h-12 rounded-full border-3 border-amber-400 border-t-transparent animate-spin" />
-                </div>
-              )}
-
-              <img
-                src={isZoomed ? (activePhoto.fullUrl || activePhoto.largeUrl) : (activePhoto.largeUrl || activePhoto.mediumUrl)}
-                alt={activePhoto.title}
-                referrerPolicy="no-referrer"
-                onLoad={() => setImageLoaded(true)}
-                className={`object-contain transition-all duration-300 ${
-                  isZoomed
-                    ? 'w-full h-full max-w-none max-h-none rounded-none'
-                    : 'max-h-[82vh] max-w-[85vw] rounded-2xl shadow-2xl'
+                className={`absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-30 p-3 rounded-full bg-white/90 hover:bg-white text-neutral-900 border border-white/60 shadow-xl transition-opacity duration-200 cursor-pointer backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  hoverZone === 'left'
+                    ? 'opacity-100 pointer-events-auto'
+                    : 'opacity-0 pointer-events-none focus-visible:opacity-100 focus-visible:pointer-events-auto'
                 }`}
-              />
-            </motion.div>
-          )}
-        </div>
+              >
+                <ChevronLeft className="w-6 h-6" aria-hidden="true" />
+              </button>
+            )}
 
-        {/* Detailed EXIF Metadata Sidebar Drawer */}
-        <AnimatePresence>
-          {showMetadata && (
-            <motion.div
-              initial={{ opacity: 0, x: 80 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 80 }}
-              transition={{ duration: 0.3 }}
-              onClick={(e) => e.stopPropagation()}
-              className="fixed right-6 top-20 bottom-6 w-80 sm:w-96 rounded-3xl bg-white/95 backdrop-blur-2xl p-6 border border-gray-200 shadow-2xl z-50 overflow-y-auto pointer-events-auto flex flex-col justify-between"
-            >
+            {currentIndex < totalPhotos - 1 && !isZoomed && (
+              <button
+                type="button"
+                aria-label="Next photo"
+                title="Next (Right Arrow)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigateLightbox('next');
+                  setIsZoomed(false);
+                }}
+                className={`absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-30 p-3 rounded-full bg-white/90 hover:bg-white text-neutral-900 border border-white/60 shadow-xl transition-opacity duration-200 cursor-pointer backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  hoverZone === 'right'
+                    ? 'opacity-100 pointer-events-auto'
+                    : 'opacity-0 pointer-events-none focus-visible:opacity-100 focus-visible:pointer-events-auto'
+                }`}
+              >
+                <ChevronRight className="w-6 h-6" aria-hidden="true" />
+              </button>
+            )}
+
+            {activePhoto.isVideo ? (
+              <motion.div
+                initial={{ scale: 0.92, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.92, opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 280, damping: 26 }}
+                className="pointer-events-auto relative w-full h-full flex items-center justify-center"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {!imageLoaded && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/50 rounded-xl z-10 pointer-events-none">
+                    <div className="w-12 h-12 rounded-full border-3 border-emerald-400 border-t-transparent animate-spin" />
+                  </div>
+                )}
+
+                <video
+                  key={activePhoto.videoUrl}
+                  src={activePhoto.videoUrl}
+                  poster={activePhoto.largeUrl || activePhoto.mediumUrl || activePhoto.thumbUrl}
+                  controls
+                  autoPlay
+                  loop
+                  playsInline
+                  referrerPolicy="no-referrer"
+                  onLoadedData={() => setImageLoaded(true)}
+                  onError={(e) => {
+                    if (activePhoto.videoFallbackUrl && e.target.src !== activePhoto.videoFallbackUrl) {
+                      e.target.src = activePhoto.videoFallbackUrl;
+                    }
+                  }}
+                  className="max-h-full max-w-full w-full h-full rounded-xl bg-black object-contain"
+                />
+              </motion.div>
+            ) : (
+              <motion.div
+                initial={{ scale: 0.92, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.92, opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 280, damping: 26 }}
+                className={`pointer-events-auto relative flex items-center justify-center ${
+                  isZoomed
+                    ? 'w-screen h-screen max-w-none max-h-none p-0 cursor-zoom-out'
+                    : 'w-full h-full cursor-zoom-in'
+                }`}
+                onClick={toggleZoom}
+              >
+                {!imageLoaded && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div className="w-12 h-12 rounded-full border-3 border-amber-400 border-t-transparent animate-spin" />
+                  </div>
+                )}
+
+                <img
+                  src={isZoomed ? (activePhoto.fullUrl || activePhoto.largeUrl) : (activePhoto.largeUrl || activePhoto.mediumUrl)}
+                  alt={activePhoto.title}
+                  referrerPolicy="no-referrer"
+                  onLoad={() => setImageLoaded(true)}
+                  className={`object-contain ${
+                    isZoomed
+                      ? 'w-full h-full max-w-none max-h-none rounded-none'
+                      : 'w-full h-full rounded-xl'
+                  }`}
+                />
+              </motion.div>
+            )}
+          </div>
+
+          {/* Detailed EXIF Metadata Sidebar Drawer (Inline Split on Desktop, Overlay on Mobile) */}
+          <AnimatePresence>
+            {showMetadata && !isZoomed && (
+              <motion.div
+                initial={{ opacity: 0, x: 48 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 48 }}
+                transition={{ duration: 0.25 }}
+                onClick={(e) => e.stopPropagation()}
+                className="fixed inset-x-3 top-14 bottom-3 lg:static lg:inset-auto lg:w-[340px] xl:w-[360px] lg:shrink-0 lg:h-[calc(100vh-4.25rem)] rounded-3xl bg-white/95 dark:bg-[#101014]/95 text-neutral-900 dark:text-[#F2F0EC] backdrop-blur-2xl p-6 border border-gray-200 dark:border-white/12 shadow-2xl z-50 overflow-y-auto overscroll-contain pointer-events-auto flex flex-col justify-between"
+              >
               <div>
                 {/* Header */}
-                <div className="flex items-center justify-between border-b border-gray-200 pb-4 mb-4">
-                  <span className="text-xs font-mono uppercase tracking-widest text-amber-700 font-bold flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-amber-600" />
+                <div className="flex items-center justify-between border-b border-gray-200 dark:border-white/10 pb-4 mb-4">
+                  <span className="text-xs font-mono uppercase tracking-widest text-amber-700 dark:text-[#C89D5C] font-bold flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-600 dark:text-[#C89D5C]" aria-hidden="true" />
                     {activePhoto.isVideo ? 'Video Media Specs' : 'EXIF Camera Specs'}
                   </span>
                   <button
+                    type="button"
                     onClick={() => setShowMetadata(false)}
-                    className="text-neutral-400 hover:text-neutral-900 text-xs font-mono"
+                    className="text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white text-xs font-mono cursor-pointer rounded px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                   >
                     Hide
                   </button>
                 </div>
 
-                <h3 className="text-xl font-bold text-neutral-900 mb-3 leading-tight">
+                <h3 className="text-xl font-bold text-neutral-900 dark:text-[#F2F0EC] mb-3 leading-tight">
                   {activePhoto.title}
                 </h3>
 
                 {/* Photo Description Card */}
-                <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 mb-5">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-700 font-bold block mb-1.5">
+                <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-[#C89D5C]/10 border border-amber-200/80 dark:border-[#C89D5C]/25 mb-5">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-700 dark:text-[#C89D5C] font-bold block mb-1.5">
                     Description
                   </span>
                   <p
                     dir={descriptionDir}
-                    className={`text-xs sm:text-[13px] text-neutral-800 leading-relaxed whitespace-pre-line break-words ${
+                    className={`text-xs sm:text-[13px] text-neutral-800 dark:text-neutral-200 leading-relaxed whitespace-pre-line break-words ${
                       descriptionDir === 'rtl' ? 'text-right' : 'text-left'
                     }`}
                   >
@@ -340,26 +434,26 @@ export default function LightboxModal() {
                         Playback Stream
                       </span>
                       <div className="flex items-center gap-2 text-sm font-bold text-emerald-900 dark:text-emerald-200">
-                        <Video className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <Video className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
                         <span>720p HD MP4 (H.264)</span>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-                      <div className="p-3 rounded-xl bg-neutral-100 border border-neutral-200">
-                        <span className="text-neutral-500 block text-[10px] flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-emerald-600" /> DURATION
+                      <div className="p-3 rounded-xl bg-neutral-100 dark:bg-[#18181F] border border-neutral-200 dark:border-white/10">
+                        <span className="text-neutral-500 dark:text-neutral-400 block text-[10px] flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> DURATION
                         </span>
-                        <span className="text-neutral-900 font-bold mt-1 block">
+                        <span className="text-neutral-900 dark:text-[#F2F0EC] font-bold mt-1 block">
                           {activePhoto.duration || '0:06'}
                         </span>
                       </div>
 
-                      <div className="p-3 rounded-xl bg-neutral-100 border border-neutral-200">
-                        <span className="text-neutral-500 block text-[10px] flex items-center gap-1">
-                          <Play className="w-3 h-3 text-emerald-600" /> MODE
+                      <div className="p-3 rounded-xl bg-neutral-100 dark:bg-[#18181F] border border-neutral-200 dark:border-white/10">
+                        <span className="text-neutral-500 dark:text-neutral-400 block text-[10px] flex items-center gap-1">
+                          <Play className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> MODE
                         </span>
-                        <span className="text-neutral-900 font-bold mt-1 block">
+                        <span className="text-neutral-900 dark:text-[#F2F0EC] font-bold mt-1 block">
                           Autoplay Loop
                         </span>
                       </div>
@@ -371,78 +465,78 @@ export default function LightboxModal() {
                 {!activePhoto.isVideo && exifData && (
                   <div className="space-y-4">
                     {/* Camera Body */}
-                    <div className="p-3.5 rounded-2xl bg-neutral-100 border border-neutral-200">
-                      <span className="text-[10px] font-mono uppercase text-neutral-500 block mb-1">
+                    <div className="p-3.5 rounded-2xl bg-neutral-100 dark:bg-[#18181F] border border-neutral-200 dark:border-white/10">
+                      <span className="text-[10px] font-mono uppercase text-neutral-500 dark:text-neutral-400 block mb-1">
                         Camera Body
                       </span>
-                      <div className="flex items-center gap-2 text-sm font-bold text-neutral-900">
-                        <Camera className="w-4 h-4 text-amber-600 shrink-0" />
+                      <div className="flex items-center gap-2 text-sm font-bold text-neutral-900 dark:text-[#F2F0EC]">
+                        <Camera className="w-4 h-4 text-amber-600 dark:text-[#C89D5C] shrink-0" aria-hidden="true" />
                         <span>{exifData.camera}</span>
                       </div>
                     </div>
 
                     {/* Lens Spec */}
-                    <div className="p-3.5 rounded-2xl bg-neutral-100 border border-neutral-200">
-                      <span className="text-[10px] font-mono uppercase text-neutral-500 block mb-1">
+                    <div className="p-3.5 rounded-2xl bg-neutral-100 dark:bg-[#18181F] border border-neutral-200 dark:border-white/10">
+                      <span className="text-[10px] font-mono uppercase text-neutral-500 dark:text-neutral-400 block mb-1">
                         Lens &amp; Optics
                       </span>
-                      <div className="flex items-center gap-2 text-sm font-bold text-neutral-900">
-                        <Disc className="w-4 h-4 text-amber-600 shrink-0" />
+                      <div className="flex items-center gap-2 text-sm font-bold text-neutral-900 dark:text-[#F2F0EC]">
+                        <Disc className="w-4 h-4 text-amber-600 dark:text-[#C89D5C] shrink-0" aria-hidden="true" />
                         <span>{exifData.lens}</span>
                       </div>
                     </div>
 
                     {/* Technical Exposure Metrics Grid */}
                     <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-                      <div className="p-3 rounded-xl bg-neutral-100 border border-neutral-200">
-                        <span className="text-neutral-500 block text-[10px] flex items-center gap-1">
-                          <Layers className="w-3 h-3 text-amber-600" /> FOCAL DISTANCE
+                      <div className="p-3 rounded-xl bg-neutral-100 dark:bg-[#18181F] border border-neutral-200 dark:border-white/10">
+                        <span className="text-neutral-500 dark:text-neutral-400 block text-[10px] flex items-center gap-1">
+                          <Layers className="w-3 h-3 text-amber-600 dark:text-[#C89D5C]" aria-hidden="true" /> FOCAL DISTANCE
                         </span>
-                        <span className="text-neutral-900 font-bold mt-1 block">
+                        <span className="text-neutral-900 dark:text-[#F2F0EC] font-bold mt-1 block">
                           {exifData.focalLength}
                         </span>
                       </div>
 
-                      <div className="p-3 rounded-xl bg-neutral-100 border border-neutral-200">
-                        <span className="text-neutral-500 block text-[10px] flex items-center gap-1">
-                          <Aperture className="w-3 h-3 text-amber-600" /> APERTURE
+                      <div className="p-3 rounded-xl bg-neutral-100 dark:bg-[#18181F] border border-neutral-200 dark:border-white/10">
+                        <span className="text-neutral-500 dark:text-neutral-400 block text-[10px] flex items-center gap-1">
+                          <Aperture className="w-3 h-3 text-amber-600 dark:text-[#C89D5C]" aria-hidden="true" /> APERTURE
                         </span>
-                        <span className="text-neutral-900 font-bold mt-1 block">
+                        <span className="text-neutral-900 dark:text-[#F2F0EC] font-bold mt-1 block">
                           {exifData.aperture}
                         </span>
                       </div>
 
-                      <div className="p-3 rounded-xl bg-neutral-100 border border-neutral-200">
-                        <span className="text-neutral-500 block text-[10px] flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-amber-600" /> SHUTTER SPEED
+                      <div className="p-3 rounded-xl bg-neutral-100 dark:bg-[#18181F] border border-neutral-200 dark:border-white/10">
+                        <span className="text-neutral-500 dark:text-neutral-400 block text-[10px] flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-amber-600 dark:text-[#C89D5C]" aria-hidden="true" /> SHUTTER SPEED
                         </span>
-                        <span className="text-neutral-900 font-bold mt-1 block">
+                        <span className="text-neutral-900 dark:text-[#F2F0EC] font-bold mt-1 block">
                           {exifData.shutterSpeed}
                         </span>
                       </div>
 
-                      <div className="p-3 rounded-xl bg-neutral-100 border border-neutral-200">
-                        <span className="text-neutral-500 block text-[10px] flex items-center gap-1">
-                          <Sliders className="w-3 h-3 text-amber-600" /> ISO
+                      <div className="p-3 rounded-xl bg-neutral-100 dark:bg-[#18181F] border border-neutral-200 dark:border-white/10">
+                        <span className="text-neutral-500 dark:text-neutral-400 block text-[10px] flex items-center gap-1">
+                          <Sliders className="w-3 h-3 text-amber-600 dark:text-[#C89D5C]" aria-hidden="true" /> ISO
                         </span>
-                        <span className="text-neutral-900 font-bold mt-1 block">
+                        <span className="text-neutral-900 dark:text-[#F2F0EC] font-bold mt-1 block">
                           {exifData.iso}
                         </span>
                       </div>
                     </div>
 
                     {/* Additional Technical Attributes */}
-                    <div className="p-3 rounded-xl bg-neutral-100 border border-neutral-200 text-xs font-mono space-y-1.5 text-neutral-700">
+                    <div className="p-3 rounded-xl bg-neutral-100 dark:bg-[#18181F] border border-neutral-200 dark:border-white/10 text-xs font-mono space-y-1.5 text-neutral-700 dark:text-neutral-300">
                       <div className="flex justify-between">
-                        <span className="text-neutral-500">EXPOSURE MODE:</span>
+                        <span className="text-neutral-500 dark:text-neutral-400">EXPOSURE MODE:</span>
                         <span className="font-semibold">{exifData.exposureProgram}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-neutral-500">FLASH:</span>
+                        <span className="text-neutral-500 dark:text-neutral-400">FLASH:</span>
                         <span className="font-semibold">{exifData.flash}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-neutral-500">DATE TAKEN:</span>
+                        <span className="text-neutral-500 dark:text-neutral-400">DATE TAKEN:</span>
                         <span className="font-semibold">{activePhoto.dateTaken}</span>
                       </div>
                     </div>
@@ -450,14 +544,14 @@ export default function LightboxModal() {
                     {/* Tags */}
                     {activePhoto.tags.length > 0 && (
                       <div>
-                        <span className="text-[10px] font-mono uppercase text-neutral-500 block mb-2">
+                        <span className="text-[10px] font-mono uppercase text-neutral-500 dark:text-neutral-400 block mb-2">
                           Tags &amp; Keywords
                         </span>
                         <div className="flex flex-wrap gap-1.5">
                           {activePhoto.tags.map((tag, i) => (
                             <span
                               key={i}
-                              className="px-2.5 py-1 rounded-lg bg-neutral-100 text-neutral-700 text-xs border border-neutral-200 font-mono"
+                              className="px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-[#18181F] text-neutral-700 dark:text-neutral-300 text-xs border border-neutral-200 dark:border-white/10 font-mono"
                             >
                               #{tag}
                             </span>
@@ -470,20 +564,21 @@ export default function LightboxModal() {
               </div>
 
               {/* Action Button */}
-              <div className="pt-6 border-t border-gray-200">
+              <div className="pt-6 border-t border-gray-200 dark:border-white/10">
                 <a
                   href={activePhoto.link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-sm transition-colors shadow-lg"
+                  className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-neutral-900 dark:bg-[#C89D5C] hover:bg-neutral-800 dark:hover:bg-[#FFB35C] text-white dark:text-neutral-950 font-bold text-sm transition-colors shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                 >
                   <span>{openSourceLabel}</span>
-                  <ExternalLink className="w-4 h-4" />
+                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
                 </a>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
+        </div>
       </motion.div>
     </AnimatePresence>
   );

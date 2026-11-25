@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowUp, ExternalLink } from 'lucide-react';
 import { useFlickr } from '../context/FlickrContext';
 import { FLICKR_CONFIG } from '../services/flickrService';
+import Tooltip from './Tooltip';
 
 export default function Footer() {
   const { setIsAboutModalOpen } = useFlickr();
@@ -17,7 +18,7 @@ export default function Footer() {
         <button
           type="button"
           onClick={() => setIsAboutModalOpen(true)}
-          className="flex items-center gap-3 text-left group cursor-pointer"
+          className="flex items-center gap-3 text-left group cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#C89D5C]"
         >
           <div className="w-10 h-10 rounded-full overflow-hidden border border-stone-300 dark:border-neutral-700 group-hover:border-[#9A6B38] dark:group-hover:border-[#C89D5C] transition-colors bg-[#FAF9F6] dark:bg-[#121216] p-0.5 flex items-center justify-center shrink-0">
             <img
@@ -44,7 +45,7 @@ export default function Footer() {
           <button
             type="button"
             onClick={() => setIsAboutModalOpen(true)}
-            className="hover:text-[#9A6B38] dark:hover:text-[#C89D5C] transition-colors cursor-pointer"
+            className="hover:text-[#9A6B38] dark:hover:text-[#C89D5C] transition-colors cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#C89D5C]"
           >
             Portfolio
           </button>
@@ -53,22 +54,25 @@ export default function Footer() {
             href={FLICKR_CONFIG.PROFILE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="hover:text-[#9A6B38] dark:hover:text-[#C89D5C] flex items-center gap-1 transition-colors"
+            className="hover:text-[#9A6B38] dark:hover:text-[#C89D5C] flex items-center gap-1 transition-colors rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#C89D5C]"
           >
             <span>Flickr</span>
-            <ExternalLink className="w-3 h-3" />
+            <ExternalLink className="w-3 h-3" aria-hidden="true" />
           </a>
         </div>
 
         {/* Right: Back to Top */}
-        <button
-          type="button"
-          onClick={scrollToTop}
-          className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-stone-200/90 dark:border-neutral-800 bg-stone-100/70 dark:bg-neutral-900/70 hover:border-[#9A6B38]/50 dark:hover:border-[#C89D5C]/50 text-xs font-mono text-stone-600 dark:text-neutral-300 hover:text-[#9A6B38] dark:hover:text-[#C89D5C] transition-colors cursor-pointer"
-        >
-          <span>Top</span>
-          <ArrowUp className="w-3.5 h-3.5" />
-        </button>
+        <Tooltip label="Back to Top" position="top" align="right">
+          <button
+            type="button"
+            onClick={scrollToTop}
+            aria-label="Scroll back to top"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-stone-200/90 dark:border-neutral-800 bg-stone-100/70 dark:bg-neutral-900/70 hover:border-[#9A6B38]/50 dark:hover:border-[#C89D5C]/50 text-xs font-mono text-stone-600 dark:text-neutral-300 hover:text-[#9A6B38] dark:hover:text-[#C89D5C] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#C89D5C]"
+          >
+            <span>Top</span>
+            <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
     </footer>
   );

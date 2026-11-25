@@ -109,7 +109,8 @@ html.dark .glass-pill {
   animation: marquee 42s linear infinite;
 }
 
-.animate-marquee:hover {
+.animate-marquee:hover,
+.animate-marquee:focus-within {
   animation-play-state: paused;
 }
 
@@ -246,7 +247,9 @@ html.dark .skeleton-shimmer {
   .lens-photo-actuate,
   .lens-glint-actuate,
   .dark-lens-corona-spin,
-  .dark-lens-corona-pulse {
+  .dark-lens-corona-pulse,
+  .animate-marquee,
+  .skeleton-shimmer {
     animation: none !important;
   }
 }
@@ -305,6 +308,7 @@ body {
   .cursor-pointer
 ):not(:disabled, [aria-disabled='true']) {
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 button:disabled,

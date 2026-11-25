@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useFlickr } from '../context/FlickrContext';
 import AlbumDropdown from './AlbumDropdown';
+import Tooltip from './Tooltip';
 import { FLICKR_CONFIG } from '../services/flickrService';
 import { playShutterSound, unlockShutterAudio } from '../utils/shutterSound';
 
@@ -30,6 +31,8 @@ export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [shutterCycle, setShutterCycle] = useState(0);
   const [isShutterAnimating, setIsShutterAnimating] = useState(false);
+  const [isMedallionHovered, setIsMedallionHovered] = useState(false);
+  const isMedallionExpanded = isMedallionHovered || isShutterAnimating;
   const menuRef = useRef(null);
   const rafRef = useRef(null);
   const irisGroupRef = useRef(null);
@@ -136,12 +139,19 @@ export default function Navbar() {
         setMenuOpen(false);
       }
     }
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    }
     const handleUnlock = () => unlockShutterAudio();
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
     window.addEventListener('pointerdown', handleUnlock, { once: true, passive: true });
     window.addEventListener('keydown', handleUnlock, { once: true, passive: true });
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('pointerdown', handleUnlock);
       window.removeEventListener('keydown', handleUnlock);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -160,23 +170,44 @@ export default function Navbar() {
       </div>
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-8 h-12 sm:h-[52px] flex items-center justify-between md:grid md:grid-cols-[1fr_auto_1fr] gap-3">
-        {/* Left Zone: Minimal Protruding TM Lens Medallion Only */}
-        <button
-          type="button"
-          onClick={() => setIsAboutModalOpen(true)}
-          onMouseEnter={triggerShutter}
-          onFocus={triggerShutter}
-          className="relative flex items-center group focus:outline-none cursor-pointer shrink-0 justify-self-start"
-          title="Tal Malek Photography — About"
-          aria-label="Tal Malek Photography — About"
-        >
-          {/* Protruding Camera Lens Medallion */}
-          <div className="relative self-start mt-1.5 sm:mt-2 -mb-5 sm:-mb-7 z-20 shrink-0 transform-gpu">
-            {/* Multi-Layer Molten Amber / Solar-Eclipse Rim Glow */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-full dark-lens-corona-pulse"
+        {/* Left Zone: Compact TM Lens Medallion (Expands Past Border on Hover) */}
+        <div className="justify-self-start flex items-center">
+          <Tooltip
+            label="About Tal Malek"
+            position="right"
+            offsetClass={isMedallionExpanded ? 'ml-11' : 'ml-2'}
+          >
+            <button
+              type="button"
+              onClick={() => setIsAboutModalOpen(true)}
+              onMouseEnter={() => {
+                setIsMedallionHovered(true);
+                triggerShutter();
+              }}
+              onMouseLeave={() => setIsMedallionHovered(false)}
+              onFocus={() => {
+                setIsMedallionHovered(true);
+                triggerShutter();
+              }}
+              onBlur={() => setIsMedallionHovered(false)}
+              className="relative w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center group rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#FF8C2A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF9F6] dark:focus-visible:ring-offset-[#08080A] cursor-pointer shrink-0"
+              aria-label="Tal Malek Photography — About"
             >
+              {/* Animated Camera Lens Medallion */}
+              <div
+                className={`absolute left-0 top-1/2 origin-left z-20 shrink-0 transform-gpu transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                  isMedallionExpanded
+                    ? '-translate-y-[18px] sm:-translate-y-[20px] scale-100'
+                    : '-translate-y-1/2 scale-[0.58] sm:scale-[0.52]'
+                }`}
+              >
+                {/* Multi-Layer Molten Amber / Solar-Eclipse Rim Glow (Dark Mode Only) */}
+                <div
+                  aria-hidden="true"
+                  className={`hidden dark:block pointer-events-none absolute inset-0 rounded-full dark-lens-corona-pulse transition-[opacity,transform] duration-300 ${
+                    isMedallionExpanded ? 'opacity-100 scale-100' : 'opacity-30 scale-75'
+                  }`}
+                >
               {/* Layer 1: Wide atmospheric crimson-orange corona bloom */}
               <div
                 className="absolute -inset-[13px] rounded-full blur-[14px] opacity-85 group-hover:opacity-100 group-hover:scale-110 transition-all duration-500 dark-lens-corona-spin"
@@ -298,7 +329,9 @@ export default function Navbar() {
               </div>
             </div>
           </div>
-        </button>
+            </button>
+          </Tooltip>
+        </div>
 
         {/* Center Zone: Geometrically Centered Album Capsule */}
         <div className="hidden md:flex items-center justify-self-center">
@@ -309,63 +342,73 @@ export default function Navbar() {
         <div className="flex items-center gap-2 justify-self-end">
           {/* View Mode Capsule (Zipper Masonry / Matrix) */}
           <div className="flex items-center p-0.5 rounded-full bg-stone-100/85 dark:bg-[#101014]/90 border border-stone-200/90 dark:border-white/10 transition-colors duration-300">
-            <button
-              type="button"
-              onClick={() => setViewMode('masonry')}
-              title="Zipper Masonry View"
-              className={`px-2.5 py-1 rounded-full transition-all duration-300 cursor-pointer flex items-center gap-1.5 text-[11px] font-mono border ${
-                viewMode === 'masonry'
-                  ? 'bg-white dark:bg-[#19120E] border-stone-200/90 dark:border-[#FF7A18]/65 text-[#9A6B38] dark:text-[#FFB35C] shadow-xs dark:shadow-[0_0_14px_rgba(255,95,15,0.42),inset_0_0_8px_rgba(255,140,40,0.18)] font-semibold'
-                  : 'border-transparent text-stone-500 dark:text-neutral-400 hover:text-[#121212] dark:hover:text-[#FFB35C]'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Masonry</span>
-            </button>
+            <Tooltip label="Zipper Masonry View" position="bottom">
+              <button
+                type="button"
+                onClick={() => setViewMode('masonry')}
+                aria-pressed={viewMode === 'masonry'}
+                className={`px-2.5 py-1 rounded-full transition-colors duration-300 cursor-pointer flex items-center gap-1.5 text-[11px] font-mono border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#FF8C2A] ${
+                  viewMode === 'masonry'
+                    ? 'bg-white dark:bg-[#19120E] border-stone-200/90 dark:border-[#FF7A18]/65 text-[#9A6B38] dark:text-[#FFB35C] shadow-xs dark:shadow-[0_0_14px_rgba(255,95,15,0.42),inset_0_0_8px_rgba(255,140,40,0.18)] font-semibold'
+                    : 'border-transparent text-stone-500 dark:text-neutral-400 hover:text-[#121212] dark:hover:text-[#FFB35C]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden lg:inline">Masonry</span>
+              </button>
+            </Tooltip>
 
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              title="Matrix View"
-              className={`px-2.5 py-1 rounded-full transition-all duration-300 cursor-pointer flex items-center gap-1.5 text-[11px] font-mono border ${
-                viewMode === 'grid'
-                  ? 'bg-white dark:bg-[#19120E] border-stone-200/90 dark:border-[#FF7A18]/65 text-[#9A6B38] dark:text-[#FFB35C] shadow-xs dark:shadow-[0_0_14px_rgba(255,95,15,0.42),inset_0_0_8px_rgba(255,140,40,0.18)] font-semibold'
-                  : 'border-transparent text-stone-500 dark:text-neutral-400 hover:text-[#121212] dark:hover:text-[#FFB35C]'
-              }`}
-            >
-              <Grid className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Matrix</span>
-            </button>
+            <Tooltip label="Matrix Grid View" position="bottom">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-pressed={viewMode === 'grid'}
+                className={`px-2.5 py-1 rounded-full transition-colors duration-300 cursor-pointer flex items-center gap-1.5 text-[11px] font-mono border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#FF8C2A] ${
+                  viewMode === 'grid'
+                    ? 'bg-white dark:bg-[#19120E] border-stone-200/90 dark:border-[#FF7A18]/65 text-[#9A6B38] dark:text-[#FFB35C] shadow-xs dark:shadow-[0_0_14px_rgba(255,95,15,0.42),inset_0_0_8px_rgba(255,140,40,0.18)] font-semibold'
+                    : 'border-transparent text-stone-500 dark:text-neutral-400 hover:text-[#121212] dark:hover:text-[#FFB35C]'
+                }`}
+              >
+                <Grid className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden lg:inline">Matrix</span>
+              </button>
+            </Tooltip>
           </div>
 
           {/* Dark / Light Toggle Button */}
-          <button
-            type="button"
-            onClick={() => setDarkMode(!darkMode)}
-            title={darkMode ? 'Switch to Gallery Paper (Light)' : 'Switch to Darkroom (Dark)'}
-            className="w-8 h-8 rounded-full flex items-center justify-center bg-stone-100/85 dark:bg-[#101014]/90 border border-stone-200/90 dark:border-white/10 text-stone-600 dark:text-[#FFB35C] hover:bg-white dark:hover:bg-[#19120E] hover:border-[#9A6B38]/45 dark:hover:border-[#FF7A18]/70 dark:hover:shadow-[0_0_16px_rgba(255,95,15,0.48),inset_0_0_8px_rgba(255,140,40,0.18)] transition-all duration-300 cursor-pointer"
-          >
-            {darkMode ? (
-              <Sun className="w-3.5 h-3.5 text-[#FFB35C] drop-shadow-[0_0_6px_rgba(255,140,40,0.7)]" />
-            ) : (
-              <Moon className="w-3.5 h-3.5 text-stone-600" />
-            )}
-          </button>
+          <Tooltip label={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'} position="bottom" align="right">
+            <button
+              type="button"
+              onClick={() => setDarkMode(!darkMode)}
+              aria-label={darkMode ? 'Switch to Gallery Paper light theme' : 'Switch to Darkroom dark theme'}
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-stone-100/85 dark:bg-[#101014]/90 border border-stone-200/90 dark:border-white/10 text-stone-600 dark:text-[#FFB35C] hover:bg-white dark:hover:bg-[#19120E] hover:border-[#9A6B38]/45 dark:hover:border-[#FF7A18]/70 dark:hover:shadow-[0_0_16px_rgba(255,95,15,0.48),inset_0_0_8px_rgba(255,140,40,0.18)] transition-colors duration-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#FF8C2A]"
+            >
+              {darkMode ? (
+                <Sun className="w-3.5 h-3.5 text-[#FFB35C] drop-shadow-[0_0_6px_rgba(255,140,40,0.7)]" aria-hidden="true" />
+              ) : (
+                <Moon className="w-3.5 h-3.5 text-stone-600" aria-hidden="true" />
+              )}
+            </button>
+          </Tooltip>
 
           {/* Compact Settings & Links Menu */}
           <div className="relative" ref={menuRef}>
-            <button
-              type="button"
-              onClick={() => setMenuOpen(!menuOpen)}
-              title="Portfolio & Sources"
-              className={`w-8 h-8 rounded-full flex items-center justify-center border transition-all duration-300 cursor-pointer ${
-                menuOpen
-                  ? 'bg-white dark:bg-[#19120E] border-[#9A6B38]/60 dark:border-[#FF7A18]/75 text-[#9A6B38] dark:text-[#FFB35C] shadow-xs dark:shadow-[0_0_16px_rgba(255,95,15,0.48),inset_0_0_8px_rgba(255,140,40,0.18)]'
-                  : 'bg-stone-100/85 dark:bg-[#101014]/90 border-stone-200/90 dark:border-white/10 text-stone-600 dark:text-neutral-300 hover:bg-white dark:hover:bg-[#19120E] hover:border-[#9A6B38]/45 dark:hover:border-[#FF7A18]/70 dark:hover:text-[#FFB35C] dark:hover:shadow-[0_0_16px_rgba(255,95,15,0.45),inset_0_0_8px_rgba(255,140,40,0.16)]'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-            </button>
+            <Tooltip label="Portfolio & Sources" position="bottom" align="right" disabled={menuOpen}>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(!menuOpen)}
+                aria-label="Portfolio and sources menu"
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors duration-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A6B38] dark:focus-visible:ring-[#FF8C2A] ${
+                  menuOpen
+                    ? 'bg-white dark:bg-[#19120E] border-[#9A6B38]/60 dark:border-[#FF7A18]/75 text-[#9A6B38] dark:text-[#FFB35C] shadow-xs dark:shadow-[0_0_16px_rgba(255,95,15,0.48),inset_0_0_8px_rgba(255,140,40,0.18)]'
+                    : 'bg-stone-100/85 dark:bg-[#101014]/90 border-stone-200/90 dark:border-white/10 text-stone-600 dark:text-neutral-300 hover:bg-white dark:hover:bg-[#19120E] hover:border-[#9A6B38]/45 dark:hover:border-[#FF7A18]/70 dark:hover:text-[#FFB35C] dark:hover:shadow-[0_0_16px_rgba(255,95,15,0.45),inset_0_0_8px_rgba(255,140,40,0.16)]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </Tooltip>
 
             <AnimatePresence>
               {menuOpen && (

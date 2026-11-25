@@ -7,6 +7,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#FAF9F6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#08080A" media="(prefers-color-scheme: dark)" />
     <script>
       try {
         const stored = localStorage.getItem('color-scheme');
@@ -45,7 +47,9 @@
     <meta name="twitter:description" content="Official photography portfolio of Tal Malek. Dynamic live collection streaming high-resolution photography direct from Flickr and Google Photos." />
     <meta name="twitter:image" content="https://lh3.googleusercontent.com/pw/AP1GczPzMLMVSY_ULx94xd6VxhQlXIgNFri5wJu1VdJkt5hRoyrvWX0nMr5qsTIFSH2FmwX0KQUprn60V1BhhPvSj4FbYl0ZooBLdCjvg6vr9conUmsBNsGk=w1200-h630-p-k-no" />
 
-    <!-- Google Fonts -->
+    <!-- Google Fonts & Photo CDN Preconnect -->
+    <link rel="preconnect" href="https://live.staticflickr.com" crossorigin />
+    <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@1,400;1,500;1,600&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&display=swap" rel="stylesheet" />
