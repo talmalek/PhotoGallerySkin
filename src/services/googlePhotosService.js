@@ -91,13 +91,17 @@ export async function fetchGoogleSharedAlbum(shareUrl) {
           }
         }
 
-        // Extract video metadata (Google Photos embeds video format and duration under 76647426)
+        // Extract image dimensions and video metadata (Google Photos embeds video format and duration under 76647426)
+        const dimMap = new Map();
         const videoMetaMap = new Map();
         const rawItemMatches = [...text.matchAll(/\["(https:\/\/lh3\.googleusercontent\.com\/pw\/[a-zA-Z0-9_\-]+)",\s*(\d+),\s*(\d+)/g)];
         rawItemMatches.forEach(m => {
           const url = m[1];
           const width = parseInt(m[2], 10);
           const height = parseInt(m[3], 10);
+          if (width > 0 && height > 0 && !dimMap.has(url)) {
+            dimMap.set(url, { width, height });
+          }
           const startIdx = m.index;
           const chunk = text.substring(startIdx, startIdx + 800);
           const videoMetaMatch = chunk.match(/"76647426":\s*\[(\d+)/);
@@ -129,7 +133,9 @@ export async function fetchGoogleSharedAlbum(shareUrl) {
             const largeUrl = `${baseUrl}=w1600`;
             const fullUrl = `${baseUrl}=w2048`;
             const videoInfo = videoMetaMap.get(baseUrl);
+            const dims = dimMap.get(baseUrl);
             const isVideo = !!videoInfo;
+            const aspectRatio = dims ? `${dims.width}/${dims.height}` : '4/3';
 
             return {
               id: photoId,
@@ -146,7 +152,7 @@ export async function fetchGoogleSharedAlbum(shareUrl) {
               url_b: largeUrl,
               url_k: fullUrl,
               url_o: `${baseUrl}=d`,
-              aspectRatio: '4/3',
+              aspectRatio,
               link: shareUrl,
               author: 'Tal Malek',
               dateTaken: '2024',

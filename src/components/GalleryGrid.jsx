@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useMemo, memo } from 'react';
+import React, { useEffect, useRef, useState, useMemo, useCallback, memo } from 'react';
 import { motion, useScroll, useTransform, useSpring, useMotionValue, useInView, useReducedMotion } from 'framer-motion';
 import { Eye, ExternalLink, Calendar, Maximize2, Loader2, ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import { useFlickr } from '../context/FlickrContext';
@@ -227,40 +227,43 @@ function CardEclipseGlow({ rounded = 'rounded-xl' }) {
  * Right Column (colIdx 2): arrives from RIGHT (+125px -> 0px)
  * Scrubbed 1-to-1: Scrolling DOWN aligns to position, Scrolling UP returns to original position
  */
-const ZipperCard = memo(function ZipperCard({ photo, globalIdx, colIdx, setActivePhoto, prefersReducedMotion }) {
+const ZipperCard = memo(function ZipperCard({ photo, globalIdx, colIdx, measuredRatio, onMeasureRatio, colWidth, setActivePhoto, prefersReducedMotion }) {
   const cardRef = useRef(null);
-  const [realAspectRatio, setRealAspectRatio] = useState(photo.aspectRatio || '4/3');
+  const [realAspectRatio, setRealAspectRatio] = useState(measuredRatio || photo.aspectRatio || '4/3');
 
   useEffect(() => {
-    if (photo.aspectRatio) {
-      setRealAspectRatio(photo.aspectRatio);
+    const nextRatio = measuredRatio || photo.aspectRatio;
+    if (nextRatio) {
+      setRealAspectRatio(nextRatio);
     }
-  }, [photo.aspectRatio]);
+  }, [measuredRatio, photo.aspectRatio]);
 
   const handleImageLoad = (e) => {
     const nw = e.target.naturalWidth;
     const nh = e.target.naturalHeight;
     if (nw > 0 && nh > 0) {
       setRealAspectRatio(`${nw}/${nh}`);
+      onMeasureRatio?.(photo.id, nw, nh);
     }
   };
 
   const { scrollYProgress } = useScroll({
     target: cardRef,
-    offset: ['start end', 'center center']
+    offset: ['start end', 'end end']
   });
 
   // Column-based entrance direction logic
   const initialX = colIdx === 0 ? -125 : colIdx === 2 ? 125 : 0;
   const initialY = colIdx === 1 ? 55 : 35; // Middle column glides up vertically
 
-  // Continuous 2-way scrubbed transforms
+  // Continuous 2-way scrubbed transforms (settles completely before bottom of page)
   const x = useTransform(scrollYProgress, [0, 1], [initialX, 0]);
   const y = useTransform(scrollYProgress, [0, 1], [initialY, 0]);
   const opacity = useTransform(scrollYProgress, [0, 0.7], [0, 1]);
 
   const isLcpCandidate = globalIdx === 0;
   const isBelowFold = globalIdx >= 6;
+  const estimatedBlockSize = Math.max(120, Math.round((colWidth || 420) * getAspectRatioHeight(realAspectRatio)));
 
   const handleKeyDown = (e) => {
     if (e.target.closest('a')) return;
@@ -284,7 +287,7 @@ const ZipperCard = memo(function ZipperCard({ photo, globalIdx, colIdx, setActiv
         ...(isBelowFold
           ? {
               contentVisibility: 'auto',
-              containIntrinsicSize: 'auto none auto 380px'
+              containIntrinsicSize: `auto none auto ${estimatedBlockSize}px`
             }
           : {})
       }}
@@ -370,27 +373,171 @@ function getAspectRatioHeight(aspectRatioStr) {
 }
 
 /**
+ * Compute total normalized height of a column given its item heights and inter-card gap ratio.
+ */
+function calcColumnHeight(items, gapRatio) {
+  if (items.length === 0) return 0;
+  let total = 0;
+  for (let i = 0; i < items.length; i++) {
+    total += items[i].h;
+  }
+  return total + (items.length - 1) * gapRatio;
+}
+
+/**
+ * Shortest-column distribution followed by a bottom-edge balancing pass.
+ * Preserves natural reading order for the body of the grid while eliminating
+ * large empty gaps at the bottom of Matrix columns.
+ */
+function distributeBalancedColumns(entries, numCols, gapRatio) {
+  const cols = Array.from({ length: numCols }, () => ({
+    items: [],
+    height: 0
+  }));
+
+  if (numCols <= 1 || entries.length === 0) {
+    if (numCols === 1) {
+      cols[0].items = entries.map((e) => ({ ...e, colIdx: 0 }));
+    }
+    return cols.map((c) => c.items);
+  }
+
+  // Pass 1: Greedy shortest-column placement
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    let minColIdx = 0;
+    let minHeight = cols[0].height;
+    for (let c = 1; c < numCols; c++) {
+      if (cols[c].height < minHeight) {
+        minHeight = cols[c].height;
+        minColIdx = c;
+      }
+    }
+    const added = entry.h + (cols[minColIdx].items.length > 0 ? gapRatio : 0);
+    cols[minColIdx].items.push({ ...entry, colIdx: minColIdx });
+    cols[minColIdx].height += added;
+  }
+
+  // Pass 2: Local bottom-edge refinement (move or swap among bottom 2 items)
+  const getSpread = (heights) => {
+    let minH = heights[0];
+    let maxH = heights[0];
+    for (let c = 1; c < heights.length; c++) {
+      if (heights[c] < minH) minH = heights[c];
+      if (heights[c] > maxH) maxH = heights[c];
+    }
+    return maxH - minH;
+  };
+
+  for (let iter = 0; iter < 24; iter++) {
+    let tallestIdx = 0;
+    let shortestIdx = 0;
+    for (let c = 1; c < numCols; c++) {
+      if (cols[c].height > cols[tallestIdx].height) tallestIdx = c;
+      if (cols[c].height < cols[shortestIdx].height) shortestIdx = c;
+    }
+
+    const currentHeights = cols.map((c) => c.height);
+    const currentSpread = currentHeights[tallestIdx] - currentHeights[shortestIdx];
+    if (currentSpread <= 0.05) break;
+
+    let bestAction = null;
+    let bestSpread = currentSpread - 0.015;
+
+    // Candidate A: Move the last item of the tallest column to the shortest column
+    const tallestItems = cols[tallestIdx].items;
+    if (tallestItems.length > 1) {
+      const lastItem = tallestItems[tallestItems.length - 1];
+      const nextHeights = currentHeights.slice();
+      nextHeights[tallestIdx] -= lastItem.h + gapRatio;
+      nextHeights[shortestIdx] += lastItem.h + (cols[shortestIdx].items.length > 0 ? gapRatio : 0);
+      const nextSpread = getSpread(nextHeights);
+      if (nextSpread < bestSpread) {
+        bestSpread = nextSpread;
+        bestAction = { type: 'move', from: tallestIdx, to: shortestIdx };
+      }
+    }
+
+    // Candidate B: Swap one of the bottom 2 items of the tallest column with one of the bottom 2 items of another column
+    const tStart = Math.max(0, tallestItems.length - 2);
+    for (let c = 0; c < numCols; c++) {
+      if (c === tallestIdx) continue;
+      const otherItems = cols[c].items;
+      const oStart = Math.max(0, otherItems.length - 2);
+      for (let ti = tStart; ti < tallestItems.length; ti++) {
+        for (let oi = oStart; oi < otherItems.length; oi++) {
+          const delta = tallestItems[ti].h - otherItems[oi].h;
+          if (delta <= 0) continue;
+          const nextHeights = currentHeights.slice();
+          nextHeights[tallestIdx] -= delta;
+          nextHeights[c] += delta;
+          const nextSpread = getSpread(nextHeights);
+          if (nextSpread < bestSpread) {
+            bestSpread = nextSpread;
+            bestAction = { type: 'swap', colA: tallestIdx, idxA: ti, colB: c, idxB: oi };
+          }
+        }
+      }
+    }
+
+    if (!bestAction) break;
+
+    if (bestAction.type === 'move') {
+      const moved = cols[bestAction.from].items.pop();
+      moved.colIdx = bestAction.to;
+      cols[bestAction.to].items.push(moved);
+      cols[bestAction.from].height = calcColumnHeight(cols[bestAction.from].items, gapRatio);
+      cols[bestAction.to].height = calcColumnHeight(cols[bestAction.to].items, gapRatio);
+    } else {
+      const itemA = cols[bestAction.colA].items[bestAction.idxA];
+      const itemB = cols[bestAction.colB].items[bestAction.idxB];
+      itemA.colIdx = bestAction.colB;
+      itemB.colIdx = bestAction.colA;
+      cols[bestAction.colA].items[bestAction.idxA] = itemB;
+      cols[bestAction.colB].items[bestAction.idxB] = itemA;
+      cols[bestAction.colA].height = calcColumnHeight(cols[bestAction.colA].items, gapRatio);
+      cols[bestAction.colB].height = calcColumnHeight(cols[bestAction.colB].items, gapRatio);
+    }
+  }
+
+  return cols.map((c) => c.items);
+}
+
+/**
  * MatrixCard Component (Matrix View - Native Engine Offscreen Pruning, Progressive Loading & Starfield Repulsion)
  * Uses content-visibility: auto for instant browser offscreen pruning, preserving zero GPU memory bloat.
  * Loads fast, aspect-ratio-preserving 320px (_n) image instantly, upgrading to 640px (_z) HD on hover.
  */
-const MatrixCard = memo(function MatrixCard({ photo, globalIdx, cursorX, cursorY, setActivePhoto, prefersReducedMotion }) {
+const MatrixCard = memo(function MatrixCard({
+  photo,
+  globalIdx,
+  measuredRatio,
+  onMeasureRatio,
+  colWidth,
+  skipEntrance,
+  cursorX,
+  cursorY,
+  setActivePhoto,
+  prefersReducedMotion
+}) {
   const cardRef = useRef(null);
   const isInView = useInView(cardRef, { margin: '200px 0px 200px 0px' });
   const [isHovered, setIsHovered] = useState(false);
-  const [realAspectRatio, setRealAspectRatio] = useState(photo.aspectRatio || '4/3');
+  const [realAspectRatio, setRealAspectRatio] = useState(measuredRatio || photo.aspectRatio || '4/3');
 
   useEffect(() => {
-    if (photo.aspectRatio) {
-      setRealAspectRatio(photo.aspectRatio);
+    const nextRatio = measuredRatio || photo.aspectRatio;
+    if (nextRatio) {
+      setRealAspectRatio(nextRatio);
     }
-  }, [photo.aspectRatio]);
+  }, [measuredRatio, photo.aspectRatio]);
 
   const handleImageLoad = (e) => {
     const nw = e.target.naturalWidth;
     const nh = e.target.naturalHeight;
     if (nw > 0 && nh > 0) {
       setRealAspectRatio(`${nw}/${nh}`);
+      onMeasureRatio?.(photo.id, nw, nh);
     }
   };
 
@@ -440,6 +587,7 @@ const MatrixCard = memo(function MatrixCard({ photo, globalIdx, cursorX, cursorY
 
   const isLcpCandidate = globalIdx === 0;
   const isBelowFold = globalIdx >= 6;
+  const estimatedBlockSize = Math.max(80, Math.round((colWidth || 240) * getAspectRatioHeight(realAspectRatio)));
 
   const handleKeyDown = (e) => {
     if (e.target.closest('a')) return;
@@ -456,16 +604,16 @@ const MatrixCard = memo(function MatrixCard({ photo, globalIdx, cursorX, cursorY
       tabIndex={0}
       aria-label={`Open ${photo.title}`}
       onKeyDown={handleKeyDown}
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 15 }}
+      initial={prefersReducedMotion || skipEntrance ? false : { opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: prefersReducedMotion ? 0 : Math.min((globalIdx % 12) * 0.03, 0.36) }}
+      transition={{ duration: 0.4, delay: prefersReducedMotion || skipEntrance ? 0 : Math.min((globalIdx % 12) * 0.03, 0.36) }}
       style={{
         x: prefersReducedMotion ? 0 : shiftX,
         y: prefersReducedMotion ? 0 : shiftY,
         ...(isBelowFold && !isHovered
           ? {
               contentVisibility: 'auto',
-              containIntrinsicSize: 'auto none auto 240px'
+              containIntrinsicSize: `auto none auto ${estimatedBlockSize}px`
             }
           : {})
       }}
@@ -545,16 +693,9 @@ const MatrixCard = memo(function MatrixCard({ photo, globalIdx, cursorX, cursorY
  * Column Parallax Container for Matrix View
  */
 function MatrixColumnContainer({ colIdx, children, scrollYProgress, prefersReducedMotion }) {
-  const speeds = [
-    [0, -12],
-    [0, 12],
-    [0, -8],
-    [0, 8],
-    [0, -10],
-    [0, 10]
-  ];
-  const range = speeds[colIdx % speeds.length];
-  const y = useTransform(scrollYProgress, [0, 1], range);
+  const peaks = [-10, 10, -7, 7, -8, 8];
+  const peak = peaks[colIdx % peaks.length];
+  const y = useTransform(scrollYProgress, [0, 0.5, 1], [0, peak, 0]);
 
   return (
     <motion.div style={prefersReducedMotion ? undefined : { y }} className="flex flex-col gap-4 sm:gap-5">
@@ -666,16 +807,16 @@ function PaginationBar({ currentPage, totalPages, pageSize, setPageSize, setCurr
 }
 
 /**
- * Column Parallax Container for Masonry View (Exact mfrports.com 3-column Zipper Parallax)
+ * Column Parallax Container for Masonry View (3-column Zipper Parallax converging flush at top & bottom)
  */
 function ZipperColumnContainer({ colIdx, children, scrollYProgress, prefersReducedMotion }) {
-  const parallaxRanges = [
-    [0, -120], // Column 0 slides UP
-    [0, 120],  // Column 1 slides DOWN (Zipper Opposite!)
-    [0, -90]   // Column 2 slides UP
+  const peaks = [
+    -48, // Column 0 slides UP mid-scroll, converges to 0 at edges
+    48,  // Column 1 slides DOWN mid-scroll, converges to 0 at edges
+    -36  // Column 2 slides UP mid-scroll, converges to 0 at edges
   ];
-  const range = parallaxRanges[colIdx % parallaxRanges.length];
-  const y = useTransform(scrollYProgress, [0, 1], range);
+  const peak = peaks[colIdx % peaks.length];
+  const y = useTransform(scrollYProgress, [0, 0.5, 1], [0, peak, 0]);
 
   return (
     <motion.div style={prefersReducedMotion ? undefined : { y }} className="flex flex-col gap-2.5 sm:gap-3 lg:gap-3.5">
@@ -703,10 +844,10 @@ export default function GalleryGrid() {
   const sectionRef = useRef(null);
   const windowWidth = useWindowWidth();
 
-  // Scroll Progress relative to Gallery Section
+  // Scroll Progress relative to Gallery Section (reaches 1.0 when section bottom reaches viewport bottom)
   const { scrollYProgress } = useScroll({
     target: sectionRef,
-    offset: ['start end', 'end start']
+    offset: ['start end', 'end end']
   });
 
   // Motion values for Matrix View Starfield mouse displacement
@@ -750,60 +891,82 @@ export default function GalleryGrid() {
     return photos.slice(start, start + activePageSize);
   }, [photos, currentPage, activePageSize]);
 
-  // Shortest-Column Height Balancing: preserves native image aspect ratios while filling all columns evenly without gaps
+  // Dynamic measured aspect ratios (self-heals stale/missing metadata such as cached 4/3 Google Photos)
+  const [measuredRatios, setMeasuredRatios] = useState({});
+  const measuredRef = useRef({});
+  const pendingRatiosRef = useRef({});
+  const flushTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+    };
+  }, []);
+
+  const photoAspectLookup = useMemo(() => {
+    const map = new Map();
+    paginatedPhotos.forEach((p) => map.set(p.id, p.aspectRatio || '4/3'));
+    return map;
+  }, [paginatedPhotos]);
+
+  const handleMeasureRatio = useCallback((photoId, nw, nh) => {
+    if (!photoId || nw <= 0 || nh <= 0) return;
+    const actualH = nh / nw;
+    const knownStr = pendingRatiosRef.current[photoId] || measuredRef.current[photoId] || photoAspectLookup.get(photoId);
+    const knownH = getAspectRatioHeight(knownStr);
+    if (Math.abs(actualH - knownH) / Math.max(knownH, 0.01) < 0.04) return;
+
+    pendingRatiosRef.current[photoId] = `${nw}/${nh}`;
+    if (!flushTimerRef.current) {
+      flushTimerRef.current = setTimeout(() => {
+        flushTimerRef.current = null;
+        const batch = pendingRatiosRef.current;
+        pendingRatiosRef.current = {};
+        if (Object.keys(batch).length === 0) return;
+        measuredRef.current = { ...measuredRef.current, ...batch };
+        setMeasuredRatios((prev) => ({ ...prev, ...batch }));
+      }, 120);
+    }
+  }, [photoAspectLookup]);
+
+  // Exact column width and normalized gap ratio for Matrix view
+  const { matrixColWidth, matrixGapRatio } = useMemo(() => {
+    const padX = windowWidth >= 640 ? 64 : 32;
+    const gapPx = windowWidth >= 640 ? 20 : 16;
+    const innerWidth = Math.max(280, Math.min(windowWidth, 1600) - padX);
+    const colWidth = Math.max(110, (innerWidth - gapPx * (matrixCols - 1)) / matrixCols);
+    return { matrixColWidth: colWidth, matrixGapRatio: gapPx / colWidth };
+  }, [windowWidth, matrixCols]);
+
+  // Bottom-balanced column distribution for Matrix View
   const matrixColumns = useMemo(() => {
-    const cols = Array.from({ length: matrixCols }, () => ({
-      items: [],
-      height: 0
-    }));
-    if (viewMode !== 'grid') return cols.map(c => c.items);
-
-    paginatedPhotos.forEach((photo, idx) => {
+    if (viewMode !== 'grid') return Array.from({ length: matrixCols }, () => []);
+    const entries = paginatedPhotos.map((photo, idx) => {
       const globalIdx = (currentPage - 1) * activePageSize + idx;
-      const h = getAspectRatioHeight(photo.aspectRatio);
-
-      let minColIdx = 0;
-      let minHeight = cols[0].height;
-      for (let c = 1; c < matrixCols; c++) {
-        if (cols[c].height < minHeight) {
-          minHeight = cols[c].height;
-          minColIdx = c;
-        }
-      }
-
-      cols[minColIdx].items.push({ photo, globalIdx });
-      cols[minColIdx].height += h + 0.08;
+      const ratioStr = measuredRatios[photo.id] || photo.aspectRatio;
+      return { photo, globalIdx, h: getAspectRatioHeight(ratioStr) };
     });
+    return distributeBalancedColumns(entries, matrixCols, matrixGapRatio);
+  }, [paginatedPhotos, matrixCols, matrixGapRatio, currentPage, activePageSize, viewMode, measuredRatios]);
 
-    return cols.map(c => c.items);
-  }, [paginatedPhotos, matrixCols, currentPage, activePageSize, viewMode]);
+  // Exact column width and normalized gap ratio for Masonry view
+  const { masonryColWidth, masonryGapRatio } = useMemo(() => {
+    const padX = windowWidth >= 1024 ? 32 : windowWidth >= 640 ? 28 : 16;
+    const gapPx = windowWidth >= 1024 ? 14 : windowWidth >= 640 ? 12 : 10;
+    const innerWidth = Math.max(280, Math.min(windowWidth, 1920) - padX);
+    const colWidth = Math.max(160, (innerWidth - gapPx * (masonryCols - 1)) / masonryCols);
+    return { masonryColWidth: colWidth, masonryGapRatio: gapPx / colWidth };
+  }, [windowWidth, masonryCols]);
 
   const masonryColumns = useMemo(() => {
-    const cols = Array.from({ length: masonryCols }, () => ({
-      items: [],
-      height: 0
-    }));
-    if (viewMode === 'grid') return cols.map(c => c.items);
-
-    paginatedPhotos.forEach((photo, idx) => {
+    if (viewMode === 'grid') return Array.from({ length: masonryCols }, () => []);
+    const entries = paginatedPhotos.map((photo, idx) => {
       const globalIdx = (currentPage - 1) * activePageSize + idx;
-      const h = getAspectRatioHeight(photo.aspectRatio);
-
-      let minColIdx = 0;
-      let minHeight = cols[0].height;
-      for (let c = 1; c < masonryCols; c++) {
-        if (cols[c].height < minHeight) {
-          minHeight = cols[c].height;
-          minColIdx = c;
-        }
-      }
-
-      cols[minColIdx].items.push({ photo, globalIdx, colIdx: minColIdx });
-      cols[minColIdx].height += h + 0.08;
+      const ratioStr = measuredRatios[photo.id] || photo.aspectRatio;
+      return { photo, globalIdx, h: getAspectRatioHeight(ratioStr) };
     });
-
-    return cols.map(c => c.items);
-  }, [paginatedPhotos, masonryCols, currentPage, activePageSize, viewMode]);
+    return distributeBalancedColumns(entries, masonryCols, masonryGapRatio);
+  }, [paginatedPhotos, masonryCols, masonryGapRatio, currentPage, activePageSize, viewMode, measuredRatios]);
 
   if (loading && photos.length === 0) {
     return (
@@ -842,12 +1005,13 @@ export default function GalleryGrid() {
 
   // Render Matrix View
   if (viewMode === 'grid') {
+    const hasMeasured = Object.keys(measuredRatios).length > 0;
     return (
       <section
         ref={sectionRef}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
-        className="max-w-[1600px] mx-auto px-4 sm:px-8 py-8 relative min-h-screen"
+        className="max-w-[1600px] mx-auto px-4 sm:px-8 py-8 relative min-h-[50vh]"
       >
         <StarfieldCanvas cursorX={cursorX} cursorY={cursorY} />
 
@@ -869,6 +1033,10 @@ export default function GalleryGrid() {
                   key={`matrix-${photo.id}-${globalIdx}`}
                   photo={photo}
                   globalIdx={globalIdx}
+                  measuredRatio={measuredRatios[photo.id]}
+                  onMeasureRatio={handleMeasureRatio}
+                  colWidth={matrixColWidth}
+                  skipEntrance={hasMeasured}
                   cursorX={cursorX}
                   cursorY={cursorY}
                   setActivePhoto={setActivePhoto}
@@ -895,7 +1063,7 @@ export default function GalleryGrid() {
 
   // Render Masonry View
   return (
-    <section ref={sectionRef} className="max-w-[1920px] mx-auto px-2 sm:px-3.5 lg:px-4 py-4 min-h-screen">
+    <section ref={sectionRef} className="max-w-[1920px] mx-auto px-2 sm:px-3.5 lg:px-4 py-4 min-h-[50vh]">
       <div
         className="grid gap-2.5 sm:gap-3 lg:gap-3.5 items-start"
         style={{
@@ -915,6 +1083,9 @@ export default function GalleryGrid() {
                 photo={photo}
                 globalIdx={globalIdx}
                 colIdx={itemColIdx}
+                measuredRatio={measuredRatios[photo.id]}
+                onMeasureRatio={handleMeasureRatio}
+                colWidth={masonryColWidth}
                 setActivePhoto={setActivePhoto}
                 prefersReducedMotion={prefersReducedMotion}
               />
