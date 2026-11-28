@@ -18,7 +18,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { useFlickr } from '../context/FlickrContext';
-import { fetchGoogleSharedAlbum } from '../services/googlePhotosService';
+import { fetchGoogleSharedAlbum, stripAlbumPhotos } from '../services/googlePhotosService';
 
 const ADMIN_PIN = '4032';
 
@@ -144,21 +144,16 @@ export default function GooglePhotosSettingsModal() {
         };
 
         const updated = googleAlbums.map(a => (a.id === album.id ? updatedAlbum : a));
-        const synced = await setGoogleAlbums(updated);
+        setGoogleAlbums(updated);
 
-        if (!synced) {
+        if (newCount !== oldCount) {
           setStatusMsg({
-            text: `Refreshed "${updatedAlbum.title}" locally (${oldCount} → ${newCount} photos), but cloud sync failed.`,
-            isError: true
-          });
-        } else if (newCount !== oldCount) {
-          setStatusMsg({
-            text: `✓ Synced "${updatedAlbum.title}": ${oldCount} → ${newCount} photos.`,
+            text: `✓ Refreshed "${updatedAlbum.title}": ${oldCount} → ${newCount} photos.`,
             isError: false
           });
         } else {
           setStatusMsg({
-            text: `✓ "${updatedAlbum.title}" refreshed (${newCount} photos, synced to cloud).`,
+            text: `✓ "${updatedAlbum.title}" refreshed (${newCount} photos).`,
             isError: false
           });
         }
@@ -185,7 +180,7 @@ export default function GooglePhotosSettingsModal() {
   };
 
   const handleCopyConfig = () => {
-    const code = `export const DEFAULT_GOOGLE_ALBUMS = ${JSON.stringify(googleAlbums, null, 2)};\n`;
+    const code = `export const DEFAULT_GOOGLE_ALBUMS = ${JSON.stringify(stripAlbumPhotos(googleAlbums), null, 2)};\n`;
     navigator.clipboard.writeText(code);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -212,12 +207,12 @@ export default function GooglePhotosSettingsModal() {
                     <h3 className="text-xl font-extrabold text-white tracking-tight">Google Photos Albums</h3>
                     {isAuthenticated && (
                       <span className="px-2 py-0.5 text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full flex items-center gap-1">
-                        <Globe className="w-3 h-3 text-emerald-400 animate-pulse" /> Cloud Synced
+                        <Globe className="w-3 h-3 text-emerald-400" /> Static Config
                       </span>
                     )}
                   </div>
                   <span className="text-xs font-mono font-semibold text-emerald-300">
-                    {isAuthenticated ? 'Admin Manager • Changes sync across all devices' : 'Protected Admin Window'}
+                    {isAuthenticated ? 'Admin Manager • Local cache & Copy Config for repo' : 'Protected Admin Window'}
                   </span>
                 </div>
               </div>

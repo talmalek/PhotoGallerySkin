@@ -186,56 +186,23 @@ export async function fetchGoogleSharedAlbum(shareUrl) {
   return null;
 }
 
-// Centralized cloud store endpoint for cross-device album synchronization
-const CENTRAL_STORAGE_URL = 'https://kvdb.io/6NWVNGFdq5TnAtvXyZzRKb/google_albums';
-
 /**
- * Fetch centralized Google Photos albums (shared across all devices)
+ * Strip heavy photo arrays to keep exported config lightweight (~300 bytes per album)
  */
-export async function fetchCentralGoogleAlbums() {
-  try {
-    const res = await fetch(CENTRAL_STORAGE_URL, {
-      signal: AbortSignal.timeout(6000),
-      cache: 'no-store'
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data)) {
-        return data;
-      }
-    }
-  } catch (e) {
-    console.warn('[GooglePhotosService] Could not fetch central albums from cloud store:', e);
-  }
-  return null;
+export function stripAlbumPhotos(albums) {
+  if (!Array.isArray(albums)) return [];
+  return albums.map(({ id, title, shareUrl, count, coverUrl, source }) => ({
+    id,
+    title,
+    shareUrl,
+    count: count || 0,
+    coverUrl: coverUrl || '',
+    source: source || 'google'
+  }));
 }
 
 /**
- * Save centralized Google Photos albums to cloud store (syncs to all devices)
- */
-export async function saveCentralGoogleAlbums(albums) {
-  // Always save to localStorage immediately for instant local persistence
-  saveGoogleAlbumsToStorage(albums);
-
-  try {
-    const res = await fetch(CENTRAL_STORAGE_URL, {
-      method: 'POST',
-      body: JSON.stringify(albums),
-      signal: AbortSignal.timeout(8000),
-      headers: {
-        'Content-Type': 'application/json'
-      }
-    });
-    return res.ok;
-  } catch (e) {
-    console.warn('[GooglePhotosService] Failed to sync albums to central cloud store:', e);
-    return false;
-  }
-}
-
-/**
- * Get active configured Google Photos albums (merges default config + localStorage)
+ * Get active configured Google Photos albums (merges default config + localStorage cache)
  */
 export function getSavedGoogleAlbums() {
   if (typeof localStorage === 'undefined') return DEFAULT_GOOGLE_ALBUMS;
@@ -243,7 +210,7 @@ export function getSavedGoogleAlbums() {
     const saved = localStorage.getItem('google_photos_albums');
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) {
+      if (Array.isArray(parsed) && parsed.length > 0) {
         return parsed;
       }
     }
@@ -258,5 +225,14 @@ export function getSavedGoogleAlbums() {
  */
 export function saveGoogleAlbumsToStorage(albums) {
   if (typeof localStorage === 'undefined') return;
-  localStorage.setItem('google_photos_albums', JSON.stringify(albums));
+  try {
+    localStorage.setItem('google_photos_albums', JSON.stringify(albums));
+  } catch (e) {
+    // If localStorage quota is exceeded, persist metadata only
+    try {
+      localStorage.setItem('google_photos_albums', JSON.stringify(stripAlbumPhotos(albums)));
+    } catch {
+      console.warn('[GooglePhotosService] Could not save albums to localStorage:', e);
+    }
+  }
 }

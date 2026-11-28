@@ -3,9 +3,7 @@ import { fetchPublicPhotostream, fetchAlbumPhotos, DEFAULT_ALBUMS } from '../ser
 import {
   getSavedGoogleAlbums,
   saveGoogleAlbumsToStorage,
-  fetchGoogleSharedAlbum,
-  fetchCentralGoogleAlbums,
-  saveCentralGoogleAlbums
+  fetchGoogleSharedAlbum
 } from '../services/googlePhotosService';
 
 const FlickrContext = createContext();
@@ -25,19 +23,10 @@ export function FlickrProvider({ children }) {
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const [isGoogleModalOpen, setIsGoogleModalOpen] = useState(false);
 
-  // Sync with central cloud store on startup so every device sees the latest albums
-  useEffect(() => {
-    fetchCentralGoogleAlbums().then((remoteAlbums) => {
-      if (remoteAlbums && Array.isArray(remoteAlbums)) {
-        setGoogleAlbumsState(remoteAlbums);
-        saveGoogleAlbumsToStorage(remoteAlbums);
-      }
-    });
-  }, []);
-
   const setGoogleAlbums = (newAlbums) => {
     setGoogleAlbumsState(newAlbums);
-    return saveCentralGoogleAlbums(newAlbums);
+    saveGoogleAlbumsToStorage(newAlbums);
+    return true;
   };
   
   // Lightbox & UI States - Default to Light Mode unless user explicitly selects Dark Mode
@@ -134,6 +123,21 @@ export function FlickrProvider({ children }) {
             const albumData = await fetchGoogleSharedAlbum(targetGoogleAlbum.shareUrl);
             if (albumData && albumData.photos) {
               fetched = albumData.photos;
+              // Cache fetched photos locally without triggering a cloud write
+              setGoogleAlbumsState((prev) => {
+                const next = prev.map((a) =>
+                  a.id === targetGoogleAlbum.id
+                    ? {
+                        ...a,
+                        count: albumData.count || albumData.photos.length,
+                        coverUrl: albumData.coverUrl || a.coverUrl,
+                        photos: albumData.photos
+                      }
+                    : a
+                );
+                saveGoogleAlbumsToStorage(next);
+                return next;
+              });
             }
           }
         }
