@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { fetchPublicPhotostream, fetchAlbumPhotos, DEFAULT_ALBUMS } from '../services/flickrService';
+import { fetchAllPublicPhotostream, fetchAlbumPhotos, DEFAULT_ALBUMS } from '../services/flickrService';
 import {
   getSavedGoogleAlbums,
   saveGoogleAlbumsToStorage,
@@ -142,17 +142,8 @@ export function FlickrProvider({ children }) {
           }
         }
       } else if (albumId === 'all') {
-        // Fetch full photostream in parallel batches (635 photos total)
-        const [batch1, batch2] = await Promise.all([
-          fetchPublicPhotostream(1, apiKey),
-          fetchPublicPhotostream(2, apiKey)
-        ]);
-        const existingIds = new Set();
-        fetched = [...batch1, ...batch2].filter(p => {
-          if (existingIds.has(p.id)) return false;
-          existingIds.add(p.id);
-          return true;
-        });
+        // Fetch full photostream dynamically across all pages (per_page=100)
+        fetched = await fetchAllPublicPhotostream(apiKey);
       } else {
         fetched = await fetchAlbumPhotos(albumId, apiKey);
       }
