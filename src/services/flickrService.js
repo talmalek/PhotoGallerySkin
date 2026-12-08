@@ -77,14 +77,14 @@ const CORS_PROXIES = [
 ];
 
 let cachedWorkingKey = null;
-let keyTimestamp = null;
-const KEY_VALIDITY_HOURS = 6; // Flickr API keys expire, assume 6-hour validity window
+let pendingKeyPromise = null;
 
 async function testApiKey(k) {
   if (!k || typeof k !== 'string' || k.length !== 32) return false;
   try {
-    const url = `https://api.flickr.com/services/rest/?method=flickr.people.getPublicPhotos&user_id=${FLICKR_CONFIG.USER_NSID}&format=json&nojsoncallback=1&api_key=${k}&per_page=1`;
+    const url = `https://api.flickr.com/services/rest/?method=flickr.people.getPublicPhotos&user_id=${FLICKR_CONFIG.USER_NSID}&format=json&nojsoncallback=1&api_key=${k}&per_page=1&hermes=1&src=js`;
     const res = await fetch(url);
+    if (!res.ok) return false;
     const data = await res.json();
     return data.stat === 'ok';
   } catch (e) {
@@ -194,18 +194,25 @@ export async function getWorkingFlickrApiKey(customApiKey = '') {
   if (cachedWorkingKey && await testApiKey(cachedWorkingKey)) return cachedWorkingKey;
 
   // 3. Automatically extract fresh live key if none is saved or saved key expired
-  try {
-    const fresh = await extractFreshFlickrApiKey();
-    if (fresh) {
-      cachedWorkingKey = fresh;
-      if (typeof localStorage !== 'undefined') localStorage.setItem('flickr_live_key', fresh);
-      return fresh;
-    }
-  } catch (e) {
-    // ignore extraction failure and proceed
+  if (!pendingKeyPromise) {
+    pendingKeyPromise = (async () => {
+      try {
+        const fresh = await extractFreshFlickrApiKey();
+        if (fresh) {
+          cachedWorkingKey = fresh;
+          if (typeof localStorage !== 'undefined') localStorage.setItem('flickr_live_key', fresh);
+          return fresh;
+        }
+      } catch (e) {
+        // ignore extraction failure and proceed
+      } finally {
+        pendingKeyPromise = null;
+      }
+      return '';
+    })();
   }
 
-  return '';
+  return await pendingKeyPromise;
 }
 
 /**
@@ -216,7 +223,7 @@ export async function fetchPublicPhotostream(page = 1, customApiKey = '') {
 
   // 1. Try Direct Flickr REST API (flickr.people.getPublicPhotos) - per_page=500
   try {
-    const apiUrl = `https://api.flickr.com/services/rest/?method=flickr.people.getPublicPhotos&user_id=${FLICKR_CONFIG.USER_NSID}&extras=description,date_taken,tags,url_z,url_c,url_b,url_k,height_z,width_z,height_c,width_c,height_b,width_b,height_n,width_n,url_q,url_s,url_m,url_n&format=json&nojsoncallback=1&api_key=${apiKey}&per_page=500&page=${page}`;
+    const apiUrl = `https://api.flickr.com/services/rest/?method=flickr.people.getPublicPhotos&user_id=${FLICKR_CONFIG.USER_NSID}&extras=description,date_taken,tags,url_z,url_c,url_b,url_k,height_z,width_z,height_c,width_c,height_b,width_b,height_n,width_n,url_q,url_s,url_m,url_n&format=json&nojsoncallback=1&api_key=${apiKey}&per_page=500&page=${page}&hermes=1&src=js`;
     const res = await fetch(apiUrl);
     const data = await res.json();
 
@@ -316,7 +323,7 @@ export async function fetchAlbumPhotos(albumId, customApiKey = '') {
 
   // 1. REST API Album Query (flickr.photosets.getPhotos)
   try {
-    const apiUrl = `https://api.flickr.com/services/rest/?method=flickr.photosets.getPhotos&photoset_id=${albumId}&user_id=${FLICKR_CONFIG.USER_NSID}&extras=description,date_taken,tags,url_z,url_c,url_b,url_k,height_z,width_z,height_c,width_c,height_b,width_b,height_n,width_n,url_q,url_s,url_m,url_n&format=json&nojsoncallback=1&api_key=${apiKey}&per_page=500`;
+    const apiUrl = `https://api.flickr.com/services/rest/?method=flickr.photosets.getPhotos&photoset_id=${albumId}&user_id=${FLICKR_CONFIG.USER_NSID}&extras=description,date_taken,tags,url_z,url_c,url_b,url_k,height_z,width_z,height_c,width_c,height_b,width_b,height_n,width_n,url_q,url_s,url_m,url_n&format=json&nojsoncallback=1&api_key=${apiKey}&per_page=500&hermes=1&src=js`;
     const res = await fetch(apiUrl);
     const data = await res.json();
 
@@ -374,7 +381,7 @@ export async function fetchPhotoExif(photoId, customApiKey = '') {
 
   if (apiKey) {
     try {
-      const url = `https://api.flickr.com/services/rest/?method=flickr.photos.getExif&api_key=${apiKey}&photo_id=${photoId}&format=json&nojsoncallback=1`;
+      const url = `https://api.flickr.com/services/rest/?method=flickr.photos.getExif&api_key=${apiKey}&photo_id=${photoId}&format=json&nojsoncallback=1&hermes=1&src=js`;
       const res = await fetch(url);
       const data = await res.json();
 

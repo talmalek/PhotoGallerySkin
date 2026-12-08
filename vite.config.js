@@ -31,7 +31,7 @@ function flickrKeyPlugin() {
             let validKey = null;
 
             for (const k of candidates) {
-              const testUrl = `https://api.flickr.com/services/rest/?method=flickr.people.getPublicPhotos&user_id=126120136@N05&format=json&nojsoncallback=1&api_key=${k}&per_page=1`;
+              const testUrl = `https://api.flickr.com/services/rest/?method=flickr.people.getPublicPhotos&user_id=126120136@N05&format=json&nojsoncallback=1&api_key=${k}&per_page=1&hermes=1&src=js`;
               try {
                 const apiRes = await new Promise((resolve, reject) => {
                   https.get(testUrl, (r) => {
